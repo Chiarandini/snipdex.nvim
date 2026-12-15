@@ -3,10 +3,11 @@
 Snippets (LuaSnip) ~
 - Snippets load per filetype, the first time you type in a buffer
   of that filetype, so a filetype you have only opened is not listed.
-- ✅ OK markdown: 24 snippets (23 manual, 1 auto), 22 distinct triggers
-- ⚠️ WARNING markdown: 1 triggers resolve to more than one snippet
+- ✅ OK markdown: 26 snippets (25 manual, 1 auto), 23 distinct triggers
+- ⚠️ WARNING markdown: 2 triggers resolve to more than one snippet
   - ADVICE:
     - fxiff  <- markdown.lua, markdown.lua, markdown.lua
+    - fxsame  <- more.lua, more.lua
     - 
     - Two files means one shadows the other, and the later one wins.
     - One file twice is usually deliberate: a trigger may have several
