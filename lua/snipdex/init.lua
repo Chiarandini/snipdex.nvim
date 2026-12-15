@@ -8,9 +8,17 @@ local M = {}
 
 M.version = "0.0.0"
 
+---@class snipdex.Opts
+---@field user_root? string|false nil: stdpath("config").."/LuaSnip"; false: none
+---@field policy_file? string|false nil: stdpath("config").."/snippet-policy.json"; false: none
+---@field host_config? fun(): table `{ tiers = {}, third_party = {} }`
+---@field host_defaults? fun(catalog: table, host_config: table): table[]
+---@field curated? string[] exact ids, or `<plugin>/*`
+---@field protect_files? boolean
+
 local S = {
   active = false,
-  opts = nil,
+  opts = nil, ---@type snipdex.Opts?
   ensured = false,
   attached = false,
   registered = {}, -- "<collection>\0<format>" -> true
@@ -67,7 +75,7 @@ local function register_all()
 end
 
 --- At startup. Cheap: it records options and registers autocommands.
----@param opts? { user_root?: string|false, policy_file?: string|false, host_config?: fun(): table, host_defaults?: function, curated?: string[], protect_files?: boolean }
+---@param opts? snipdex.Opts
 function M.setup(opts)
   S.opts = opts or {}
   S.active = true
@@ -177,7 +185,8 @@ function M.collections(_)
   end)
   local out = {}
   for _, c in ipairs(catalog().list()) do
-    local formats = vim.tbl_keys(c.roots)
+    local formats = {} ---@type string[]
+    for fmt in pairs(c.roots) do formats[#formats + 1] = fmt end
     table.sort(formats)
     if c.runtime then formats[#formats + 1] = "runtime" end
     local files = {}
@@ -260,7 +269,7 @@ function M.snippets(ctx, filter)
     if m.applying then
       local id, e = m.id, m.entry
       local c = catalog().get(id.collection)
-      local info = intake().info(e.instances[1])
+      local info = intake().info(e.instances[1]) or {}
       local source
       if id.file and c then
         local root = c.roots[info.fmt]

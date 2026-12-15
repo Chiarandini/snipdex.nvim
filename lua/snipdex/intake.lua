@@ -160,7 +160,7 @@ end
 -- Add keys compare by (type, filetype, comparable path) (§8.2).
 local function norm_key(key)
   local typ, ft, path = parse_key(key)
-  if not typ then return "raw\0" .. key end
+  if not (typ and ft and path) then return "raw\0" .. key end
   return typ .. "\0" .. ft .. "\0" .. paths.comparable(path)
 end
 

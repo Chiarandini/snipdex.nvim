@@ -266,7 +266,7 @@ end
 
 --- A root of yours: `@user` (no label) or `@user/<label>`.
 ---@param path string
----@param label string? derived from the path when absent (§6.4)
+---@param label string|false|nil derived from the path when absent (§6.4); false for `@user`
 ---@return snipdex.Collection?, string?
 function M.add_user_root(path, label)
   local norm = vim.fs.normalize(path)

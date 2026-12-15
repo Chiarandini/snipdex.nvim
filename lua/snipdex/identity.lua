@@ -277,7 +277,7 @@ function M.resolve(rec)
       seen = true
       local e, amb = pick_in(set, rec)
       if e then matched[#matched + 1] = e end
-      ambiguous = ambiguous or amb
+      ambiguous = ambiguous or amb == true
     end
   end
   if #matched > 0 then return { status = "resolved", entries = matched } end
