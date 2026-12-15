@@ -173,8 +173,15 @@ local function add_collection(c)
   return c
 end
 
-local function merge_files(c, fmt, root, files)
+-- A collection's root for one format, registered for comparison at once
+-- (§7.1): a root may be a symlink leading out of its plugin's directory.
+local function set_root(c, fmt, root)
   c.roots[fmt] = root
+  paths.add_root(root)
+end
+
+local function merge_files(c, fmt, root, files)
+  set_root(c, fmt, root)
   for rel, f in pairs(files) do c.files[rel] = f end
 end
 
@@ -210,7 +217,7 @@ function M.discover_plugin(p)
         provenance = "manifest", roots = {}, runtime = false, files = {}, unnamed = unnamed })
       if c then
         if e.format == "lua" then
-          if vim.fn.isdirectory(root) == 1 then merge_files(c, "lua", root, lua_files(root)) else c.roots.lua = root end
+          if vim.fn.isdirectory(root) == 1 then merge_files(c, "lua", root, lua_files(root)) else set_root(c, "lua", root) end
         else
           merge_files(c, "vscode", root, vscode_files(root, p.name) or {})
         end

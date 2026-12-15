@@ -137,6 +137,17 @@ catalog.discover_all()
 local odd = catalog.list()[1]
 H.ok("an unusable install name leaves the collection unnamed", odd and odd.unnamed == "collection id" and odd.id:sub(1, 1) == "!")
 
+-- A root inside a plugin that is a symlink leading out of it (E56), as a
+-- manifest path or `luasnippets/` may be: LuaSnip records the real path.
+local linked = T.tmp .. "/fx-linked"
+vim.fn.mkdir(linked, "p")
+vim.uv.fs_symlink(fx .. "/fx-lua/luasnippets", linked .. "/luasnippets")
+use({ { name = "fx-linked", dir = linked } })
+catalog.discover_all()
+H.eq("a file recorded under the symlinked root's real path locates",
+  where(real(fx .. "/fx-lua/luasnippets") .. "/markdown/more.lua"), { "fx-linked", "markdown/more.lua", "lua" })
+H.eq("and under its as-given path", where(linked .. "/luasnippets/markdown.lua"), { "fx-linked", "markdown.lua", "lua" })
+
 -- A broken manifest skips the plugin and its records read pending (§6.3).
 local broken = T.tmp .. "/broken"
 vim.fn.mkdir(broken .. "/luasnippets", "p")

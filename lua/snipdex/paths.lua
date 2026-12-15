@@ -48,12 +48,9 @@ end
 
 local function strip(p) return (p:gsub("/+$", "")) end
 
---- A file's path, comparable across spellings, and the root it lies under.
----@param p string
----@return string comparable
----@return string? root the root's real path (or as-given, if it has none yet)
-function M.comparable(p)
-  p = vim.fs.normalize(p)
+-- One replacement: the longest root prefix, by either spelling, becomes
+-- that root's real path.
+local function replace_once(p)
   local best, best_root
   for _, r in ipairs(roots) do
     for _, prefix in ipairs({ r.given, r.real }) do
@@ -69,6 +66,25 @@ function M.comparable(p)
   end
   if not best then return p, nil end
   return strip(best_root) .. p:sub(#best + 1), strip(best_root)
+end
+
+--- A file's path, comparable across spellings, and the root it lies under.
+--- Replacement repeats while it changes anything, for a root nested in
+--- another and reached through the outer one's other spelling (a symlinked
+--- `luasnippets/` inside a plugin directory under `/tmp`, say).
+---@param p string
+---@return string comparable
+---@return string? root the root's real path (or as-given, if it has none yet)
+function M.comparable(p)
+  p = vim.fs.normalize(p)
+  local root
+  for _ = 1, 8 do
+    local q, r = replace_once(p)
+    if r then root = r end
+    if q == p then break end
+    p = q
+  end
+  return p, root
 end
 
 --- `p` relative to `root`, with `/` separators; nil when outside it.
