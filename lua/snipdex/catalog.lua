@@ -90,16 +90,28 @@ local function lua_files(root)
   return files
 end
 
--- Files of a VS Code root: what its package.json contributes.
-local function vscode_files(root)
+-- Files of a VS Code root: what its package.json contributes. A
+-- package.json without `contributes.snippets` is not a snippet package and
+-- passes silently; one that cannot be read, or whose snippets list yields
+-- nothing, gets a health note (§21.6).
+local function vscode_files(root, who)
   local pkg
   for _, n in ipairs({ "package.json", "package.jsonc" }) do
     if vim.uv.fs_stat(root .. "/" .. n) then pkg = root .. "/" .. n break end
   end
   if not pkg then return nil end
-  local data = read_json(pkg)
-  local list = type(data) == "table" and type(data.contributes) == "table" and data.contributes.snippets
-  if type(list) ~= "table" then return nil end
+  local data, err = read_json(pkg)
+  if data == nil then
+    if err and who then note(("%s: %s could not be read (%s)"):format(who, vim.fs.basename(pkg), err)) end
+    return nil
+  end
+  local contributes = type(data) == "table" and data.contributes
+  local list = type(contributes) == "table" and contributes.snippets or nil
+  if list == nil then return nil end
+  if type(list) ~= "table" then
+    if who then note(("%s: contributes.snippets in %s is not a list"):format(who, vim.fs.basename(pkg))) end
+    return nil
+  end
   local files = {}
   for _, e in ipairs(list) do
     if type(e) == "table" and type(e.path) == "string" then
@@ -112,7 +124,11 @@ local function vscode_files(root)
       files[rel] = f
     end
   end
-  return next(files) and files or nil
+  if not next(files) then
+    if who then note(("%s: %s contributes no usable snippet files"):format(who, vim.fs.basename(pkg))) end
+    return nil
+  end
+  return files
 end
 
 local ID = "^[A-Za-z0-9._-]+$"
@@ -196,7 +212,7 @@ function M.discover_plugin(p)
         if e.format == "lua" then
           if vim.fn.isdirectory(root) == 1 then merge_files(c, "lua", root, lua_files(root)) else c.roots.lua = root end
         else
-          merge_files(c, "vscode", root, vscode_files(root) or {})
+          merge_files(c, "vscode", root, vscode_files(root, p.name) or {})
         end
         entry.ids[#entry.ids + 1] = id
       end
@@ -206,7 +222,7 @@ function M.discover_plugin(p)
   end
 
   -- Conventions.
-  local vs = vscode_files(real)
+  local vs = vscode_files(real, p.name)
   local lua_root = real .. "/luasnippets"
   local lua = vim.fn.isdirectory(lua_root) == 1 and lua_files(lua_root) or nil
   if vs or lua then
@@ -369,6 +385,30 @@ end
 
 ---@return snipdex.Collection?
 function M.get(id) return state.collections[id] end
+
+local known_fts
+--- VS Code language ids of a collection that match no known filetype
+--- (§6.6, E6), such as `global`, `plaintext` or `shellscript`.
+---@param id string
+---@return string[]
+function M.unknown_languages(id)
+  local c = state.collections[id]
+  if not c then return {} end
+  if not known_fts then
+    known_fts = { all = true }
+    for _, ft in ipairs(vim.fn.getcompletion("", "filetype")) do known_fts[ft] = true end
+  end
+  local out, seen = {}, {}
+  for _, f in pairs(c.files) do
+    if f.format == "vscode" then
+      for _, ft in ipairs(f.fts) do
+        if not known_fts[ft] and not seen[ft] then seen[ft] = true; out[#out + 1] = ft end
+      end
+    end
+  end
+  table.sort(out)
+  return out
+end
 
 --- Plain data, sorted by id.
 ---@return snipdex.Collection[]

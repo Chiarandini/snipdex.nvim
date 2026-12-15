@@ -186,7 +186,8 @@ function M.collections(_)
     local k = seen[c.id] or {}
     out[#out + 1] = { id = c.id, tier = c.tier, label = c.label, plugin = c.plugin, default = c.default,
       provenance = c.provenance, formats = formats, files = files, unnamed = c.unnamed,
-      loaded = k.loaded or false, has_auto = k.has_auto or false }
+      loaded = k.loaded or false, has_auto = k.has_auto or false,
+      unknown_languages = catalog().unknown_languages(c.id) }
   end
   return out
 end
