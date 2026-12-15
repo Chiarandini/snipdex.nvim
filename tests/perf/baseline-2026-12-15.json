@@ -1,0 +1,12 @@
+{
+  "_what": "Phase 0 baseline (design §21.7): today's NoetherVim through nvdn, before snipdex",
+  "_how": "bash tests/perf/measure_noethervim.sh noethervim 15 — headless medians; VeryLazy plugins do not load headless, so compare only with runs measured the same way",
+  "_setup": "NoetherVim main 1501e4b, NoetherVim-tex 97f7f7c, LuaSnip 2.5.0, blink.cmp 1.10.2, Neovim 0.12.6; the user's own nvdn config; friendly-snippets not installed; a markdown file",
+  "runs": 15,
+  "startup_ms": 194.05,
+  "first_insert_ms": 2.84,
+  "blink_request_ms": 0.29,
+  "picker_items_ms": 2.13,
+  "blink_items": 6,
+  "loaded_snippets": 6
+}
