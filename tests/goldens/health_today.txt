@@ -1,0 +1,25 @@
+
+
+Snippets (LuaSnip) ~
+- Snippets load per filetype, the first time you type in a buffer
+  of that filetype, so a filetype you have only opened is not listed.
+- ✅ OK markdown: 24 snippets (23 manual, 1 auto), 22 distinct triggers
+- ⚠️ WARNING markdown: 1 triggers resolve to more than one snippet
+  - ADVICE:
+    - fxiff  <- markdown.lua, markdown.lua, markdown.lua
+    - 
+    - Two files means one shadows the other, and the later one wins.
+    - One file twice is usually deliberate: a trigger may have several
+    - snippets separated by context, as `iff` has for text and maths.
+    - The same file listed twice is a loader fault, not your doing.
+- ✅ OK 1 snippet switched off (1 from user/config.lua, 0 on this machine only, 0 replaced by a copy of yours)
+- ⚠️ WARNING 6 snippets cannot be remembered between sessions
+  - ADVICE:
+    - LuaSnip did not record which file they came from, so there is no
+    - stable way to name them. You can still switch them off, but the
+    - choice lasts only until you restart.
+    - Upstream fix: https://github.com/L3MON4D3/LuaSnip/pull/1451
+- ✅ OK jsregexp: available, so ECMAScript triggers and snippet transformations work
+- ✅ OK your snippets: <snipdex>/tests/fixtures/user/LuaSnip (2 files)
+- :LuaSnipEdit opens them, and a file a plugin ships opens read-only.
+
