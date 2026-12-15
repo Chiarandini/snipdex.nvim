@@ -20,6 +20,7 @@ if blink then vim.opt.rtp:prepend(blink) end
 vim.opt.rtp:prepend(root)
 package.path = root .. "/tests/?.lua;" .. package.path
 vim.opt.swapfile = false
+vim.o.showmode = false -- no "-- INSERT --" in spec output
 
 _G.SNIPDEX_TEST = {
   root = root,
