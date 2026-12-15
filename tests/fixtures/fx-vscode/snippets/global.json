@@ -1,0 +1,4 @@
+{
+  "Date": { "prefix": "fxdate", "body": "${CURRENT_YEAR}-${CURRENT_MONTH}-${CURRENT_DATE}" },
+  "Uuid": { "prefix": "fxuuid", "body": "${UUID}" }
+}

@@ -1,0 +1,13 @@
+{
+  "Bold text": { "prefix": ["fxbold", "fxb"], "body": "**${1}**$0", "description": "multi-prefix entry" },
+  "Heading": { "prefix": "fxh", "body": "# ${0}" },
+  "Dup A": { "prefix": "fxdup", "body": "dup-a" },
+  "Dup B": { "prefix": "fxdup", "body": "dup-b" },
+  "Greedy b": { "prefix": "b", "body": "GREEDY$0", "luasnip": { "priority": 5000 } },
+  "Auto arrow": { "prefix": "fx->", "body": "→", "luasnip": { "autotrigger": true, "wordTrig": false } },
+  "Vars": { "prefix": "fxvars", "body": "${TM_FILENAME} ${1:word} ${1/(.*)/${1:/upcase}/}" },
+  "Leading newline": { "prefix": "fxwslead", "body": ["", "after a newline"] },
+  "Trailing empty line": { "prefix": "fxwstrail", "body": ["before an empty line", ""] },
+  "Brackets": { "prefix": "fxbrackets", "body": "a]]b]=]c" },
+  "Ends in bracket": { "prefix": "fxendbracket", "body": "list[1]" }
+}

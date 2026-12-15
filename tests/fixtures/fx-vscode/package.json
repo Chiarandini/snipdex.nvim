@@ -1,0 +1,10 @@
+{
+  "name": "fx-vscode",
+  "contributes": {
+    "snippets": [
+      { "language": ["markdown", "rmd"], "path": "./snippets/markdown.json" },
+      { "language": ["all", "markdown", "tex"], "path": "./snippets/global.json" },
+      { "language": "lua", "path": "./snippets/lua.jsonc" }
+    ]
+  }
+}

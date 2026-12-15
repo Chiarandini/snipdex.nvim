@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "name": "fx-manifest",
+  "collections": [
+    { "label": "main set", "format": "lua", "path": "main" },
+    { "id": "extra", "label": "optional set", "format": "lua", "path": "extra", "default": "off" }
+  ]
+}

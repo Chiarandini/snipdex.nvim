@@ -1,0 +1,5 @@
+// JSONC: comments and a trailing comma, as VS Code allows.
+{
+  /* a block comment with a { brace } in it */
+  "Function": { "prefix": "fxfn", "body": ["local function ${1:name}()", "\t$0", "end"] },
+}
