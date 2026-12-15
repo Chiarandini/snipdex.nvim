@@ -1,0 +1,33 @@
+-- L1: snipdex.paths (design §7.1)
+local H = require("helpers")
+local P = require("snipdex.paths")
+local T = _G.SNIPDEX_TEST
+P._reset()
+local real = T.tmp .. "/real/cfg/LuaSnip"
+vim.fn.mkdir(real .. "/tex", "p")
+vim.fn.mkdir(T.tmp .. "/link", "p")
+vim.uv.fs_symlink(T.tmp .. "/real/cfg", T.tmp .. "/link/cfg")
+local real_root = vim.uv.fs_realpath(real)
+P.add_root(T.tmp .. "/link/cfg/LuaSnip")
+local c, root = P.comparable(T.tmp .. "/link/cfg/LuaSnip/tex/a.lua")
+H.eq("as-given spelling maps to the real root", c, real_root .. "/tex/a.lua")
+H.eq("and names that root", root, real_root)
+H.eq("real spelling maps the same", (P.comparable(real_root .. "/tex/a.lua")), real_root .. "/tex/a.lua")
+H.eq("a deleted file is still comparable", (P.comparable(T.tmp .. "/link/cfg/LuaSnip/gone.lua")), real_root .. "/gone.lua")
+-- a symlinked <ft>/ subdirectory stays inside its root
+vim.fn.mkdir(T.tmp .. "/elsewhere/md", "p")
+vim.uv.fs_symlink(T.tmp .. "/elsewhere/md", real .. "/markdown")
+H.eq("a symlinked subdirectory is never resolved", (P.comparable(real_root .. "/markdown/x.lua")), real_root .. "/markdown/x.lua")
+H.eq("relative", P.relative(real_root .. "/tex/a.lua", real_root), "tex/a.lua")
+H.eq("relative outside", P.relative("/elsewhere/a.lua", real_root), nil)
+local outside = P.comparable("/nowhere/x.lua")
+H.eq("a path under no root is returned as given", outside, "/nowhere/x.lua")
+-- a root that does not exist yet
+P.add_root(T.tmp .. "/later/LuaSnip")
+local before = P.comparable(T.tmp .. "/later/LuaSnip/a.lua")
+vim.fn.mkdir(T.tmp .. "/later/LuaSnip", "p")
+P.refresh_roots()
+H.eq("a late root resolves once it exists", (P.comparable(T.tmp .. "/later/LuaSnip/a.lua")),
+  vim.uv.fs_realpath(T.tmp .. "/later/LuaSnip") .. "/a.lua")
+H.ok("before it existed, its as-given spelling was used", before:find("/later/LuaSnip/a.lua", 1, true) ~= nil)
+H.done()

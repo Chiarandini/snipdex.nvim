@@ -1,0 +1,87 @@
+--- Paths made comparable (design §7.1).
+---
+--- Roots and call-stack frames go through `fs_realpath`. A file's path is
+--- made comparable by root-prefix replacement instead: if it starts with a
+--- root's as-given or real path, that prefix becomes the root's real path
+--- and the rest is never resolved. That is what LuaSnip records for a
+--- scanned file (the real root plus the unresolved rest), it keeps per-file
+--- symlinks and symlinked `<ft>/` directories inside their root, and it
+--- works for a file that has just been deleted.
+local M = {}
+
+local real_cache = {}
+
+--- `fs_realpath`, cached. nil when the path does not exist.
+---@param p string
+---@return string?
+function M.real(p)
+  local hit = real_cache[p]
+  if hit ~= nil then return hit or nil end
+  local r = vim.uv.fs_realpath(p)
+  real_cache[p] = r or false
+  return r
+end
+
+--- Forget cached real paths (a root created late, a plugin removed).
+function M.forget() real_cache = {} end
+
+--- Known roots: as-given and real spellings, longest first.
+local roots = {}
+
+--- Register a root under both spellings.
+---@param given string
+function M.add_root(given)
+  given = vim.fs.normalize(given)
+  local real = M.real(given)
+  for _, r in ipairs(roots) do
+    if r.given == given then r.real = real or r.real; return end
+  end
+  roots[#roots + 1] = { given = given, real = real }
+  table.sort(roots, function(a, b) return #a.given > #b.given end)
+end
+
+--- Re-resolve roots that did not exist when added.
+function M.refresh_roots()
+  M.forget()
+  for _, r in ipairs(roots) do r.real = M.real(r.given) or r.real end
+end
+
+local function strip(p) return (p:gsub("/+$", "")) end
+
+--- A file's path, comparable across spellings, and the root it lies under.
+---@param p string
+---@return string comparable
+---@return string? root the root's real path (or as-given, if it has none yet)
+function M.comparable(p)
+  p = vim.fs.normalize(p)
+  local best, best_root
+  for _, r in ipairs(roots) do
+    for _, prefix in ipairs({ r.given, r.real }) do
+      if prefix then
+        prefix = strip(prefix)
+        if p == prefix or vim.startswith(p, prefix .. "/") then
+          if not best or #prefix > #best then
+            best, best_root = prefix, (r.real or r.given)
+          end
+        end
+      end
+    end
+  end
+  if not best then return p, nil end
+  return strip(best_root) .. p:sub(#best + 1), strip(best_root)
+end
+
+--- `p` relative to `root`, with `/` separators; nil when outside it.
+---@param p string a comparable path
+---@param root string a comparable root
+---@return string?
+function M.relative(p, root)
+  root = strip(root)
+  if vim.startswith(p, root .. "/") then return p:sub(#root + 2) end
+  return nil
+end
+
+--- For tests.
+function M._reset() roots = {}; M.forget() end
+
+return M
