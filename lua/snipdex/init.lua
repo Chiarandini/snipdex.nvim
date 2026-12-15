@@ -1,9 +1,305 @@
---- snipdex.nvim: manage LuaSnip snippets from every source.
+--- snipdex.nvim: one index of every snippet you have, whoever wrote it, and
+--- one place to say which you want.
 ---
 --- Under construction. The design is NoetherVim's docs/design/snippets.md;
---- the public API (§14 there) arrives phase by phase.
+--- the public API (§14 there) arrives phase by phase. Phase 1: setup,
+--- attach, active, claims, add_user_root, load, collections, snippets.
 local M = {}
 
 M.version = "0.0.0"
+
+local S = {
+  active = false,
+  opts = nil,
+  ensured = false,
+  attached = false,
+  registered = {}, -- "<collection>\0<format>" -> true
+}
+
+local function catalog() return require("snipdex.catalog") end
+local function intake() return require("snipdex.intake") end
+local function identity() return require("snipdex.identity") end
+
+-- What setup() defers until first needed (§6.5): the host config's tiers,
+-- and your config root.
+local function ensure()
+  if S.ensured then return end
+  S.ensured = true
+  local opts = S.opts or {}
+  local host = {}
+  if type(opts.host_config) == "function" then
+    local ok, r = pcall(opts.host_config)
+    if ok and type(r) == "table" then host = r end
+  end
+  catalog().configure({ curated = opts.curated, tiers = host.tiers })
+  local root = opts.user_root
+  if root == nil then root = vim.fn.stdpath("config") .. "/LuaSnip" end
+  if root then catalog().add_user_root(root, false) end
+end
+
+-- Register one collection with LuaSnip's loader for each of its formats
+-- (§8.3). Your roots watch a root that does not exist yet, and every
+-- running instance; plugin roots load as LuaSnip's lazy loaders do. `paths`
+-- is never nil: a nil `paths` scans the whole runtimepath.
+local function register(c)
+  for fmt, root in pairs(c.roots) do
+    local key = c.id .. "\0" .. fmt
+    if not S.registered[key] then
+      S.registered[key] = true
+      if fmt == "lua" then
+        local from_lua = require("luasnip.loaders.from_lua")
+        if c.tier == "user" then
+          from_lua.lazy_load({ paths = {}, lazy_paths = { root },
+            fs_event_providers = { autocmd = true, libuv = true } })
+        elseif vim.uv.fs_stat(root) then
+          from_lua.lazy_load({ paths = { root }, fs_event_providers = { autocmd = true } })
+        end
+      elseif fmt == "vscode" and vim.uv.fs_stat(root) then
+        require("luasnip.loaders.from_vscode").lazy_load({ paths = { root },
+          fs_event_providers = { autocmd = true } })
+      end
+    end
+  end
+end
+
+local function register_all()
+  for _, c in ipairs(catalog().list()) do register(catalog().get(c.id)) end
+end
+
+--- At startup. Cheap: it records options and registers autocommands.
+---@param opts? { user_root?: string|false, policy_file?: string|false, host_config?: fun(): table, host_defaults?: function, curated?: string[], protect_files?: boolean }
+function M.setup(opts)
+  S.opts = opts or {}
+  S.active = true
+  S.ensured = false
+  local group = vim.api.nvim_create_augroup("snipdex", { clear = true })
+  -- ls.cleanup() (§8.4): forget keys, keep originals, and re-register once
+  -- LuaSnip's own cleanup, which runs after this event, is done.
+  vim.api.nvim_create_autocmd("User", {
+    group = group,
+    pattern = "LuasnipCleanup",
+    callback = function()
+      if not S.attached then return end
+      intake().cleanup()
+      vim.schedule(function()
+        S.registered = {}
+        register_all()
+      end)
+    end,
+  })
+end
+
+--- Whether setup() ran.
+function M.active() return S.active end
+
+--- From LuaSnip's config, before anything loads: attach the intake hook and
+--- register every collection. When the checks fail, snipdex stands down
+--- (§8.2): collections still load, and no state is applied.
+---@return boolean attached, string? reason
+function M.attach()
+  if not S.active then M.setup({}) end
+  ensure()
+  catalog().discover_all()
+  local ok, why = intake().attach()
+  S.attached = true
+  register_all()
+  return ok, why
+end
+
+--- True only when setup() ran and `dir` yields at least one collection
+--- (§14). Discovers that plugin now if needed.
+---@param dir string
+---@return boolean
+function M.claims(dir)
+  if not S.active then return false end
+  ensure()
+  return catalog().claims(dir)
+end
+
+--- A root of yours (§6.4), `@user/<label>`; the label is derived from the
+--- path when absent. Registered at once when snipdex is attached.
+---@param spec { path: string, label?: string }
+---@return string? id, string? reason
+function M.add_user_root(spec)
+  ensure()
+  local c, why = catalog().add_user_root(spec.path or spec[1], spec.label)
+  if not c then return nil, why end
+  if S.attached then register(c) end
+  return c.id
+end
+
+-- The filetypes of a context (§5): F (ft_func, before redirects, without
+-- `all`) and E (redirected, `all` last), computed in the context's window.
+local function context_fts(ctx)
+  ctx = ctx or {}
+  local util = require("luasnip.util.util")
+  if ctx.ft then
+    local E, seen = {}, {}
+    for _, ft in ipairs(util.redirect_filetypes({ ctx.ft, "all" })) do
+      if not seen[ft] then seen[ft], E[#E + 1] = true, ft end
+    end
+    return { ctx.ft }, E
+  end
+  local win = ctx.win or vim.api.nvim_get_current_win()
+  -- nvim_win_call returns one value.
+  local both = vim.api.nvim_win_call(win, function()
+    return { vim.deepcopy(require("luasnip.session").config.ft_func()), util.get_snippet_filetypes() }
+  end)
+  return both[1], both[2]
+end
+M._context_fts = context_fts
+
+--- Load a filetype as LuaSnip does on first entering a buffer of it.
+---@param collection string? ignored until Phase 2: every collection loads
+---@param ft string
+function M.load(collection, ft)
+  local session = require("luasnip.session")
+  if ft and not session.loaded_fts[ft] then
+    require("luasnip.loaders.from_lua")._load_lazy_loaded_ft(ft)
+    require("luasnip.loaders.from_vscode")._load_lazy_loaded_ft(ft)
+    session.loaded_fts[ft] = true
+  end
+end
+
+--- Every collection, as plain data (§14). Phase 1 fields.
+---@return table[]
+function M.collections(_)
+  ensure()
+  catalog().discover_all()
+  local seen = {}
+  intake().each(function(_, info)
+    if info then
+      local k = seen[info.collection] or {}
+      k.loaded = true
+      if info.kind == "autosnippets" then k.has_auto = true end
+      seen[info.collection] = k
+    end
+  end)
+  local out = {}
+  for _, c in ipairs(catalog().list()) do
+    local formats = vim.tbl_keys(c.roots)
+    table.sort(formats)
+    if c.runtime then formats[#formats + 1] = "runtime" end
+    local files = {}
+    for rel, f in pairs(c.files) do files[#files + 1] = { file = rel, format = f.format, fts = f.fts } end
+    table.sort(files, function(a, b) return a.file < b.file end)
+    local k = seen[c.id] or {}
+    out[#out + 1] = { id = c.id, tier = c.tier, label = c.label, plugin = c.plugin, default = c.default,
+      provenance = c.provenance, formats = formats, files = files, unnamed = c.unnamed,
+      loaded = k.loaded or false, has_auto = k.has_auto or false }
+  end
+  return out
+end
+
+-- JSON lines (§7.5): scanned on demand, cached by mtime and size.
+local line_cache = {}
+local function json_line(path, name)
+  local st = vim.uv.fs_stat(path)
+  if not st then return nil end
+  local stamp = st.mtime.sec .. "." .. st.mtime.nsec .. ":" .. st.size
+  local hit = line_cache[path]
+  if not hit or hit.stamp ~= stamp then
+    local fd = io.open(path, "rb")
+    local text = fd and fd:read("*a") or ""
+    if fd then fd:close() end
+    hit = { stamp = stamp, lines = require("snipdex.jsonc").key_lines(text) }
+    line_cache[path] = hit
+  end
+  local l = hit.lines[name]
+  return l and l[1] or nil
+end
+
+local function canon(id)
+  local keys = vim.tbl_keys(id)
+  table.sort(keys)
+  local parts = {}
+  for _, k in ipairs(keys) do parts[#parts + 1] = k .. "=" .. vim.inspect(id[k]) end
+  return table.concat(parts, ";")
+end
+
+--- Snippets in a context, as plain data (§14): `{ win = w }`, or
+--- `{ ft = x }` for F = {x}, E = redirect({x, "all"}). Loads E's filetypes
+--- first. One row per identity; Phase 1 fields: id (identity or unnamed
+--- cause), collection, tier, fts, the applying ft, triggers, kind, source.
+---@param ctx { win?: integer, ft?: string }
+---@param filter? { collection?: string, file?: string }
+---@return table[]
+function M.snippets(ctx, filter)
+  filter = filter or {}
+  local _, E = context_fts(ctx)
+  for _, ft in ipairs(E) do M.load(nil, ft) end
+  local order = {}
+  for i, ft in ipairs(E) do order[ft] = i end
+  -- One identity may be several entries (a file loaded for `all` and for
+  -- markdown): merge them, then keep those applying in E.
+  local merged, list = {}, {}
+  for _, e in ipairs(identity().entries()) do
+    local id = e.id
+    if (not filter.collection or id.collection == filter.collection) and (not filter.file or id.file == filter.file) then
+      local key = id.unnamed and ("\0" .. tostring(e.group)) or canon(id)
+      local m = merged[key]
+      if not m then
+        m = { id = id, entry = e, fts = {}, applying = nil, best = math.huge, kinds = {} }
+        merged[key] = m
+        list[#list + 1] = m
+      end
+      for _, k in ipairs(e.kinds) do m.kinds[k] = true end
+      for _, inst in ipairs(e.instances) do
+        local info = intake().info(inst)
+        for _, ft in ipairs(info and info.ftlist or {}) do
+          m.fts[ft] = true
+          -- The applying filetype: the first registered filetype in E's order.
+          if order[ft] and order[ft] < m.best then m.applying, m.best = ft, order[ft] end
+        end
+      end
+    end
+  end
+  local rows = {}
+  for _, m in ipairs(list) do
+    if m.applying then
+      local id, e = m.id, m.entry
+      local c = catalog().get(id.collection)
+      local info = intake().info(e.instances[1])
+      local source
+      if id.file and c then
+        local root = c.roots[info.fmt]
+        local path = root and (root .. "/" .. id.file)
+        local line = e.line
+        if info.fmt == "vscode" and path and id.name then line = json_line(path, id.name) end
+        source = { file = path, line = line }
+      elseif id.path then
+        source = { file = id.path, line = e.line }
+      end
+      local ftl = vim.tbl_keys(m.fts)
+      table.sort(ftl)
+      local kinds = vim.tbl_keys(m.kinds)
+      rows[#rows + 1] = { id = id, collection = id.collection, tier = c and c.tier or nil, fts = ftl,
+        ft = m.applying, triggers = e.triggers, kind = (#kinds == 1 and kinds[1]) or "snippets",
+        source = source, unnamed = id.unnamed }
+    end
+  end
+  table.sort(rows, function(a, b)
+    if a.triggers[1] ~= b.triggers[1] then return a.triggers[1] < b.triggers[1] end
+    return canon(a.id) < canon(b.id)
+  end)
+  return rows
+end
+
+--- What health reports (§14). Phase 1 fields.
+function M.audit()
+  local unnamed = {}
+  for _, e in ipairs(identity().entries()) do
+    if e.id.unnamed then unnamed[e.id.unnamed] = (unnamed[e.id.unnamed] or 0) + 1 end
+  end
+  return {
+    collections = M.collections(),
+    unnamed = unnamed,
+    superseded = intake().superseded_count(),
+    load_errors = intake().load_errors(),
+    notes = catalog().notes(),
+    checks = { store_source = intake().store_source(), hook = S.attached and not intake().stood_down(),
+      guard = intake().guard(), stood_down = intake().stood_down() },
+  }
+end
 
 return M

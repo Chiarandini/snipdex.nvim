@@ -202,8 +202,10 @@ function M.entries()
       end
       local tl = vim.tbl_keys(trigs)
       table.sort(tl)
+      local kinds = vim.tbl_keys(e.kinds)
+      table.sort(kinds)
       out[#out + 1] = { id = public(e, set), ft = set.ft, kind = set.kind, triggers = tl,
-        kinds = vim.tbl_keys(e.kinds), line = e.line, instances = e.insts }
+        kinds = kinds, line = e.line, instances = e.insts, group = e.group }
     end
   end
   return out

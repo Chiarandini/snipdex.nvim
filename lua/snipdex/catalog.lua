@@ -225,6 +225,16 @@ function M.discover_plugin(p)
   return entry
 end
 
+--- Discover one plugin by install name, if the port lists it.
+---@param name string
+---@return table? entry
+function M.discover(name)
+  if state.plugins[name] and state.plugins[name].status then return state.plugins[name] end
+  for _, p in ipairs(port.list()) do
+    if p.name == name then return M.discover_plugin(p) end
+  end
+end
+
 --- Discover every plugin the port lists.
 function M.discover_all()
   for _, p in ipairs(port.list()) do M.discover_plugin(p) end

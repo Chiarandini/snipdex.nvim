@@ -173,6 +173,12 @@ end
 local function attribute_file(file)
   local cpath = paths.comparable(file)
   local c, rel, fmt = catalog.locate(cpath)
+  if not c then
+    -- A plugin not discovered yet: discover it, then look again.
+    local plugin = catalog.plugin_of(cpath)
+    local entry = plugin and catalog.discover(plugin)
+    if entry and entry.status == "ok" then c, rel, fmt = catalog.locate(cpath) end
+  end
   if c then
     return { collection = c.id, tier = c.tier, file = rel, fmt = fmt, unnamed = c.unnamed }
   end
