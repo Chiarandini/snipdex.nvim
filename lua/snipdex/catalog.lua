@@ -1,0 +1,377 @@
+--- Discovery (design §6): which collections exist, where their roots are,
+--- which files they serve for which filetypes, and their tier. Known from
+--- each plugin's directory, whether or not the plugin has loaded; a plugin
+--- that adds snippets from code joins when it first does (§6.2).
+local paths = require("snipdex.paths")
+local port = require("snipdex.port")
+local manifest = require("snipdex.manifest")
+local jsonc = require("snipdex.jsonc")
+
+local M = {}
+
+---@class snipdex.Collection
+---@field id string
+---@field plugin string? the install name, nil for your roots
+---@field tier "user"|"curated"|"plugin"
+---@field label string?
+---@field default "on"|"off"
+---@field provenance "convention"|"manifest"|"user"|"runtime"
+---@field roots table<"lua"|"vscode", string> comparable root per format
+---@field runtime boolean adds snippets from code too
+---@field files table<string, { format: "lua"|"vscode", fts: string[] }> by path relative to its root
+---@field unnamed string? why none of its snippets can be named (its id is not usable)
+
+local state = {
+  collections = {}, ---@type table<string, snipdex.Collection>
+  plugins = {},     -- install name -> { dir, real, status = "ok"|"skipped"|"none", reason?, ids = {} }
+  labels = {},      -- @user labels in use
+  notes = {},       -- health lines
+  opts = { curated = {}, tiers = {} },
+  discovered_all = false,
+}
+
+local function note(s) state.notes[#state.notes + 1] = s end
+
+local function stat_key(p)
+  local st = vim.uv.fs_stat(p)
+  return st and (st.mtime.sec .. "." .. st.mtime.nsec .. ":" .. st.size) or nil
+end
+
+local memo = {}
+local function read_json(p)
+  local key = stat_key(p)
+  if not key then return nil end
+  local hit = memo[p]
+  if hit and hit.key == key then return hit.data, hit.err end
+  local data, err = jsonc.read(p)
+  memo[p] = { key = key, data = data, err = err }
+  return data, err
+end
+
+--- Configure from setup(): `curated` patterns, `tiers` promotions, roots.
+function M.configure(opts)
+  state.opts.curated = opts.curated or {}
+  state.opts.tiers = opts.tiers or {}
+end
+
+local function matches_pattern(id, pat)
+  if pat == id then return true end
+  local plugin = pat:match("^(.+)/%*$")
+  return plugin ~= nil and vim.startswith(id, plugin .. "/")
+end
+
+local function tier_of(id)
+  if id == "@user" or vim.startswith(id, "@user/") then return "user" end
+  local promoted = state.opts.tiers[id]
+  if promoted == "curated" then return "curated" end
+  for _, pat in ipairs(state.opts.curated) do
+    if matches_pattern(id, pat) then return "curated" end
+  end
+  return "plugin"
+end
+
+-- Files of a Lua root: `<ft>.lua` and `<ft>/*.lua`, one level deep.
+local function lua_files(root)
+  local files = {}
+  for name, kind in vim.fs.dir(root) do
+    if (kind == "file" or kind == "link") and name:match("%.lua$") then
+      files[name] = { format = "lua", fts = { (name:gsub("%.lua$", "")) } }
+    elseif kind == "directory" or kind == "link" then
+      local sub = root .. "/" .. name
+      if vim.fn.isdirectory(sub) == 1 then
+        for f, k in vim.fs.dir(sub) do
+          if (k == "file" or k == "link") and f:match("%.lua$") then
+            files[name .. "/" .. f] = { format = "lua", fts = { name } }
+          end
+        end
+      end
+    end
+  end
+  return files
+end
+
+-- Files of a VS Code root: what its package.json contributes.
+local function vscode_files(root)
+  local pkg
+  for _, n in ipairs({ "package.json", "package.jsonc" }) do
+    if vim.uv.fs_stat(root .. "/" .. n) then pkg = root .. "/" .. n break end
+  end
+  if not pkg then return nil end
+  local data = read_json(pkg)
+  local list = type(data) == "table" and type(data.contributes) == "table" and data.contributes.snippets
+  if type(list) ~= "table" then return nil end
+  local files = {}
+  for _, e in ipairs(list) do
+    if type(e) == "table" and type(e.path) == "string" then
+      local rel = vim.fs.normalize(e.path):gsub("^%./", "")
+      local langs = type(e.language) == "table" and e.language or { e.language }
+      local f = files[rel] or { format = "vscode", fts = {} }
+      for _, l in ipairs(langs) do
+        if type(l) == "string" and not vim.tbl_contains(f.fts, l) then table.insert(f.fts, l) end
+      end
+      files[rel] = f
+    end
+  end
+  return next(files) and files or nil
+end
+
+local ID = "^[A-Za-z0-9._-]+$"
+
+-- Manifest names by install name, for settling a name two manifests claim.
+local function manifest_name_of(p)
+  local real = paths.real(p.dir)
+  local m = real and manifest.read(real)
+  return type(m) == "table" and m.name or nil
+end
+
+-- The `<plugin>` prefix of a plugin's collection ids (§6.3, §7.1): the
+-- manifest's `name` unless another plugin's install name is that name, or a
+-- manifest of a plugin whose install name sorts first claims it; then the
+-- install name; nil when that is not a usable id either.
+local function prefix_for(p, m)
+  local listed = port.list()
+  if m and m.name and m.name ~= p.name then
+    local taken
+    for _, q in ipairs(listed) do
+      if q.name ~= p.name and (q.name == m.name or (q.name < p.name and manifest_name_of(q) == m.name)) then
+        taken = q.name
+        break
+      end
+    end
+    if not taken then return m.name end
+    note(("%s: manifest name %s is taken by %s; the install name is used"):format(p.name, m.name, taken))
+  end
+  if p.name:match(ID) then return p.name end
+  note(("%s: the install name is not [A-Za-z0-9._-]+; its snippets are unnamed"):format(p.name))
+  return nil
+end
+
+local function add_collection(c)
+  if state.collections[c.id] then
+    note(("collection id %s is taken; %s is reported, not merged"):format(c.id, c.plugin or "a root"))
+    return nil
+  end
+  c.tier = tier_of(c.id)
+  state.collections[c.id] = c
+  for fmt, root in pairs(c.roots) do paths.add_root(root) end
+  return c
+end
+
+local function merge_files(c, fmt, root, files)
+  c.roots[fmt] = root
+  for rel, f in pairs(files) do c.files[rel] = f end
+end
+
+--- Discover one plugin's collections. Idempotent.
+---@param p { name: string, dir: string }
+function M.discover_plugin(p)
+  local known = state.plugins[p.name]
+  if known and known.status then return known end
+  local real = paths.real(p.dir)
+  local entry = { dir = p.dir, real = real, ids = {} }
+  state.plugins[p.name] = entry
+  if not real then entry.status = "none"; return entry end
+  paths.add_root(p.dir)
+
+  local m, why = manifest.read(real)
+  if m == false then
+    entry.status, entry.reason = "skipped", why
+    note(("%s: manifest skipped (%s); its records read pending"):format(p.name, why))
+    return entry
+  end
+  local prefix = prefix_for(p, m or nil)
+  entry.prefix = prefix
+  local function new_id(sub)
+    if not prefix then return "!" .. p.name .. (sub and ("/" .. sub) or ""), "collection id" end
+    return prefix .. (sub and ("/" .. sub) or ""), nil
+  end
+  if m then
+    for _, n in ipairs(m.notes) do note(p.name .. ": " .. n) end
+    for _, e in ipairs(m.entries) do
+      local root = e.path == "." and real or (real .. "/" .. e.path)
+      local id, unnamed = new_id(e.id)
+      local c = add_collection({ id = id, plugin = p.name, label = e.label, default = e.default,
+        provenance = "manifest", roots = {}, runtime = false, files = {}, unnamed = unnamed })
+      if c then
+        if e.format == "lua" then
+          if vim.fn.isdirectory(root) == 1 then merge_files(c, "lua", root, lua_files(root)) else c.roots.lua = root end
+        else
+          merge_files(c, "vscode", root, vscode_files(root) or {})
+        end
+        entry.ids[#entry.ids + 1] = id
+      end
+    end
+    entry.status = #entry.ids > 0 and "ok" or "none"
+    return entry
+  end
+
+  -- Conventions.
+  local vs = vscode_files(real)
+  local lua_root = real .. "/luasnippets"
+  local lua = vim.fn.isdirectory(lua_root) == 1 and lua_files(lua_root) or nil
+  if vs or lua then
+    local id, unnamed = new_id(nil)
+    local c = add_collection({ id = id, plugin = p.name, default = "on", provenance = "convention",
+      roots = {}, runtime = false, files = {}, unnamed = unnamed })
+    if c then
+      if vs then merge_files(c, "vscode", real, vs) end
+      if lua then merge_files(c, "lua", lua_root, lua) end
+      entry.ids[1] = id
+      entry.status = "ok"
+      return entry
+    end
+  end
+  entry.status = "none"
+  return entry
+end
+
+--- Discover every plugin the port lists.
+function M.discover_all()
+  for _, p in ipairs(port.list()) do M.discover_plugin(p) end
+  state.discovered_all = true
+end
+
+--- A root of yours: `@user` (no label) or `@user/<label>`.
+---@param path string
+---@param label string? derived from the path when absent (§6.4)
+---@return snipdex.Collection?, string?
+function M.add_user_root(path, label)
+  local norm = vim.fs.normalize(path)
+  local id
+  if label == false then
+    id = "@user"
+  else
+    label = label or vim.fs.basename(norm)
+    if type(label) ~= "string" or label == "" or not label:match("^[A-Za-z0-9._-]+$") then
+      note(("extra root %s: no usable label (got %s)"):format(path, vim.inspect(label)))
+      return nil, "no usable label"
+    end
+    if state.labels[label] then
+      if state.labels[label] == norm then return state.collections["@user/" .. label] end
+      note(("extra root %s: label %s is already used by %s"):format(path, label, state.labels[label]))
+      return nil, "duplicate label"
+    end
+    state.labels[label] = norm
+    id = "@user/" .. label
+  end
+  local existing = state.collections[id]
+  if existing then return existing end
+  local real = paths.real(norm)
+  local c = add_collection({ id = id, label = label or nil, default = "on", provenance = "user",
+    roots = { lua = real or norm }, runtime = false, files = real and lua_files(real) or {} })
+  paths.add_root(norm)
+  return c
+end
+
+--- The collection, relative path and format a comparable file belongs to.
+---@param cpath string
+---@return snipdex.Collection?, string?, string?
+function M.locate(cpath)
+  local best, best_rel, best_fmt, best_len
+  for _, c in pairs(state.collections) do
+    for fmt, root in pairs(c.roots) do
+      local croot = paths.comparable(root)
+      local rel = paths.relative(cpath, croot)
+      if rel and (not best_len or #croot > best_len) then
+        best, best_rel, best_fmt, best_len = c, rel, fmt, #croot
+      end
+    end
+  end
+  return best, best_rel, best_fmt
+end
+
+--- The plugin whose directory holds a path, declared root or not.
+---@param cpath string
+---@return string?
+function M.plugin_of(cpath)
+  local best, best_len
+  for name, e in pairs(state.plugins) do
+    local root = e.real and paths.comparable(e.real)
+    if root and (cpath == root or vim.startswith(cpath, root .. "/")) and (not best_len or #root > best_len) then
+      best, best_len = name, #root
+    end
+  end
+  if best then return best end
+  for _, p in ipairs(port.list()) do
+    for _, root in ipairs({ vim.fs.normalize(p.dir), paths.real(p.dir) }) do
+      if root and vim.startswith(cpath, root .. "/") then return p.name end
+    end
+  end
+end
+
+--- Register every listed plugin directory as a root, so frames and
+--- recorded paths under any of them compare (§7.1). Cheap: one realpath each.
+function M.index_plugins()
+  for _, p in ipairs(port.list()) do paths.add_root(p.dir) end
+end
+
+--- The collection a plugin's runtime adds join: its main one, created on
+--- the first add when it has none (§6.2). `@user` for your own adds.
+---@param plugin string install name, or "@user"
+---@return snipdex.Collection
+function M.runtime_collection(plugin)
+  if plugin == "@user" then
+    local u = state.collections["@user"] or add_collection({ id = "@user", default = "on", provenance = "user",
+      roots = {}, runtime = true, files = {} })
+    u.runtime = true
+    return u
+  end
+  local entry = state.plugins[plugin]
+  if not entry then
+    for _, p in ipairs(port.list()) do
+      if p.name == plugin then entry = M.discover_plugin(p) break end
+    end
+  end
+  local prefix = entry and entry.prefix
+  local id = prefix or ("!" .. plugin)
+  local c = state.collections[id] or add_collection({ id = id, plugin = plugin, default = "on",
+    provenance = "runtime", roots = {}, runtime = true, files = {},
+    unnamed = (not prefix) and "collection id" or nil })
+  c.runtime = true
+  if entry then
+    if not vim.tbl_contains(entry.ids, id) then table.insert(entry.ids, 1, id) end
+    entry.status = "ok"
+  end
+  return c
+end
+
+--- Whether snipdex will load at least one collection from `dir` (§14).
+---@param dir string
+---@return boolean
+function M.claims(dir)
+  local real = paths.real(dir)
+  if not real then return false end
+  for _, p in ipairs(port.list()) do
+    if paths.real(p.dir) == real then
+      local e = M.discover_plugin(p)
+      return e.status == "ok" and #e.ids > 0
+    end
+  end
+  return false
+end
+
+---@return snipdex.Collection?
+function M.get(id) return state.collections[id] end
+
+--- Plain data, sorted by id.
+---@return snipdex.Collection[]
+function M.list()
+  local out = {}
+  for _, c in pairs(state.collections) do out[#out + 1] = vim.deepcopy(c) end
+  table.sort(out, function(a, b) return a.id < b.id end)
+  return out
+end
+
+---@return table<string, table>
+function M.plugins() return vim.deepcopy(state.plugins) end
+function M.notes() return vim.deepcopy(state.notes) end
+
+--- For tests.
+function M._reset()
+  state.collections, state.plugins, state.labels, state.notes = {}, {}, {}, {}
+  state.opts = { curated = {}, tiers = {} }
+  state.discovered_all = false
+  memo = {}
+end
+
+return M
