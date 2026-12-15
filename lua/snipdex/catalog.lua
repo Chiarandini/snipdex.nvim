@@ -305,16 +305,15 @@ function M.index_plugins()
   for _, p in ipairs(port.list()) do paths.add_root(p.dir) end
 end
 
---- The collection a plugin's runtime adds join: its main one, created on
---- the first add when it has none (§6.2). `@user` for your own adds.
+--- A plugin's main collection `<plugin>`, made on first need (§5): when it
+--- adds snippets from code, or loads a file from outside its declared roots.
+--- `@user` for your own.
 ---@param plugin string install name, or "@user"
 ---@return snipdex.Collection
-function M.runtime_collection(plugin)
+function M.main_collection(plugin)
   if plugin == "@user" then
-    local u = state.collections["@user"] or add_collection({ id = "@user", default = "on", provenance = "user",
-      roots = {}, runtime = true, files = {} })
-    u.runtime = true
-    return u
+    return state.collections["@user"] or add_collection({ id = "@user", default = "on", provenance = "user",
+      roots = {}, runtime = false, files = {} })
   end
   local entry = state.plugins[plugin]
   if not entry then
@@ -325,13 +324,21 @@ function M.runtime_collection(plugin)
   local prefix = entry and entry.prefix
   local id = prefix or ("!" .. plugin)
   local c = state.collections[id] or add_collection({ id = id, plugin = plugin, default = "on",
-    provenance = "runtime", roots = {}, runtime = true, files = {},
+    provenance = "runtime", roots = {}, runtime = false, files = {},
     unnamed = (not prefix) and "collection id" or nil })
-  c.runtime = true
   if entry then
     if not vim.tbl_contains(entry.ids, id) then table.insert(entry.ids, 1, id) end
     entry.status = "ok"
   end
+  return c
+end
+
+--- The collection a plugin's runtime adds join (§6.2): its main one.
+---@param plugin string install name, or "@user"
+---@return snipdex.Collection
+function M.runtime_collection(plugin)
+  local c = M.main_collection(plugin)
+  c.runtime = true
   return c
 end
 

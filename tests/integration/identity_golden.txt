@@ -1,0 +1,60 @@
+all	fxdate	{"collection":"fx-vscode","file":"snippets/global.json","name":"Date"}
+all	fxuuid	{"collection":"fx-vscode","file":"snippets/global.json","name":"Uuid"}
+lua	fxfn	{"collection":"fx-vscode","file":"snippets/lua.jsonc","name":"Function"}
+markdown	;fxa	{"collection":"fx-lua","file":"markdown.lua","nth":1,"trigger":";fxa"}
+markdown	b	{"collection":"@user","file":"markdown.lua","hint":{"nth":1,"trigger":"b"},"name":"bold"}
+markdown	b	{"collection":"fx-vscode","file":"snippets/markdown.json","name":"Greedy b"}
+markdown	fx(%a)y	{"collection":"fx-lua","file":"markdown.lua","hint":{"nth":1,"trigger":"fx(%a)y"},"name":"fx letter"}
+markdown	fx(%d)x	{"collection":"fx-lua","file":"markdown.lua","hint":{"nth":1,"trigger":"fx(%d)x"},"name":"fx digit"}
+markdown	fx->	{"collection":"fx-vscode","file":"snippets/markdown.json","name":"Auto arrow"}
+markdown	fxalpha	{"collection":"fx-lua","file":"markdown.lua","hint":{"nth":1,"trigger":"fxalpha"},"name":"fxalpha"}
+markdown	fxb,fxbold	{"collection":"fx-vscode","file":"snippets/markdown.json","name":"Bold text"}
+markdown	fxbeta	{"collection":"fx-lua","file":"markdown.lua","hint":{"nth":1,"trigger":"fxbeta"},"name":"fxbeta"}
+markdown	fxbracket	{"collection":"fx-lua","file":"markdown.lua","hint":{"nth":1,"trigger":"fxbracket"},"name":"wrap fxbracket"}
+markdown	fxbrackets	{"collection":"fx-vscode","file":"snippets/markdown.json","name":"Brackets"}
+markdown	fxdate	{"collection":"fx-vscode","file":"snippets/global.json","name":"Date"}
+markdown	fxdup	{"collection":"fx-vscode","file":"snippets/markdown.json","name":"Dup A"}
+markdown	fxdup	{"collection":"fx-vscode","file":"snippets/markdown.json","name":"Dup B"}
+markdown	fxendbracket	{"collection":"fx-vscode","file":"snippets/markdown.json","name":"Ends in bracket"}
+markdown	fxextra	{"collection":"fx-manifest/extra","file":"markdown.lua","hint":{"nth":1,"trigger":"fxextra"},"name":"fxextra"}
+markdown	fxh	{"collection":"fx-vscode","file":"snippets/markdown.json","name":"Heading"}
+markdown	fxhidden	{"collection":"fx-lua","file":"markdown.lua","hint":{"nth":1,"trigger":"fxhidden"},"name":"fxhidden"}
+markdown	fxhigh	{"collection":"fx-lua","file":"markdown.lua","hint":{"nth":1,"trigger":"fxhigh"},"name":"fxhigh"}
+markdown	fxiff	{"collection":"@user","file":"markdown.lua","hint":{"nth":1,"trigger":"fxiff"},"name":"fxiff mine"}
+markdown	fxiff	{"collection":"fx-lua","file":"markdown.lua","hint":{"nth":2,"trigger":"fxiff"},"name":"fxiff maths"}
+markdown	fxiff	{"collection":"fx-lua","file":"markdown.lua","nth":1,"trigger":"fxiff"}
+markdown	fxlow	{"collection":"fx-lua","file":"markdown.lua","hint":{"nth":1,"trigger":"fxlow"},"name":"fxlow"}
+markdown	fxmain	{"collection":"fx-manifest","file":"markdown.lua","hint":{"nth":1,"trigger":"fxmain"},"name":"fxmain"}
+markdown	fxmore	{"collection":"fx-lua","file":"markdown/more.lua","hint":{"nth":1,"trigger":"fxmore"},"name":"fxmore"}
+markdown	fxms1,fxms2	{"collection":"fx-lua","file":"markdown.lua","hint":{"nth":1,"trigger":"fxms1"},"name":"fx multi"}
+markdown	fxmsa,fxmsb	{"collection":"fx-lua","file":"markdown.lua","hint":{"nth":1,"trigger":"fxmsa"},"name":"fxmsa"}
+markdown	fxparen	{"collection":"fx-lua","file":"markdown.lua","hint":{"nth":1,"trigger":"fxparen"},"name":"wrap fxparen"}
+markdown	fxprio	{"collection":"@user","file":"markdown.lua","hint":{"nth":1,"trigger":"fxprio"},"name":"fxprio"}
+markdown	fxrtft	{"collection":"fx-runtime","name":"runtime own ft"}
+markdown	fxsame	{"collection":"fx-lua","file":"markdown/more.lua","unnamed":"a trigger that repeats with no usable lines"}
+markdown	fxsame	{"collection":"fx-lua","file":"markdown/more.lua","unnamed":"a trigger that repeats with no usable lines"}
+markdown	fxshow	{"collection":"fx-lua","file":"markdown.lua","hint":{"nth":1,"trigger":"fxshow"},"name":"fxshow"}
+markdown	fxuextra	{"collection":"@user","file":"markdown/extra.lua","hint":{"nth":1,"trigger":"fxuextra"},"name":"fxuextra"}
+markdown	fxumsa,fxumsb	{"collection":"@user","file":"markdown.lua","hint":{"nth":1,"trigger":"fxumsa"},"name":"user multi"}
+markdown	fxuuid	{"collection":"fx-vscode","file":"snippets/global.json","name":"Uuid"}
+markdown	fxvars	{"collection":"fx-vscode","file":"snippets/markdown.json","name":"Vars"}
+markdown	fxwslead	{"collection":"fx-vscode","file":"snippets/markdown.json","name":"Leading newline"}
+markdown	fxwstrail	{"collection":"fx-vscode","file":"snippets/markdown.json","name":"Trailing empty line"}
+rmd	b	{"collection":"fx-vscode","file":"snippets/markdown.json","name":"Greedy b"}
+rmd	fx->	{"collection":"fx-vscode","file":"snippets/markdown.json","name":"Auto arrow"}
+rmd	fxb,fxbold	{"collection":"fx-vscode","file":"snippets/markdown.json","name":"Bold text"}
+rmd	fxbrackets	{"collection":"fx-vscode","file":"snippets/markdown.json","name":"Brackets"}
+rmd	fxdup	{"collection":"fx-vscode","file":"snippets/markdown.json","name":"Dup A"}
+rmd	fxdup	{"collection":"fx-vscode","file":"snippets/markdown.json","name":"Dup B"}
+rmd	fxendbracket	{"collection":"fx-vscode","file":"snippets/markdown.json","name":"Ends in bracket"}
+rmd	fxh	{"collection":"fx-vscode","file":"snippets/markdown.json","name":"Heading"}
+rmd	fxvars	{"collection":"fx-vscode","file":"snippets/markdown.json","name":"Vars"}
+rmd	fxwslead	{"collection":"fx-vscode","file":"snippets/markdown.json","name":"Leading newline"}
+rmd	fxwstrail	{"collection":"fx-vscode","file":"snippets/markdown.json","name":"Trailing empty line"}
+tex	;fxrt	{"collection":"fx-runtime","name":"runtime auto"}
+tex	fxdate	{"collection":"fx-vscode","file":"snippets/global.json","name":"Date"}
+tex	fxrt1	{"collection":"fx-runtime","name":"runtime one"}
+tex	fxrt2	{"collection":"fx-runtime","unnamed":"a name repeated within a runtime collection"}
+tex	fxrt3	{"collection":"fx-runtime","unnamed":"a name repeated within a runtime collection"}
+tex	fxrttail	{"collection":"fx-runtime","name":"runtime tail"}
+tex	fxuuid	{"collection":"fx-vscode","file":"snippets/global.json","name":"Uuid"}
