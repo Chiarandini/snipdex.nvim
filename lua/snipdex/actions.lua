@@ -150,7 +150,7 @@ local function with(working, fn)
   return state.with_records(all, fn)
 end
 
-local function reach(removed, written, want)
+local function reach(removed, written, want, still, sel)
   local everywhere, fts, seen = false, {}, {}
   for _, list in ipairs({ removed, written }) do
     for _, r in ipairs(list) do
@@ -161,10 +161,15 @@ local function reach(removed, written, want)
   table.sort(fts)
   local text
   if everywhere then
-    local except = {}
-    for _, r in ipairs(written) do
-      if r.ft and r.state ~= want then except[#except + 1] = r.ft end
+    -- Your same-target records for one filetype that still say otherwise.
+    local except, seen_ft = {}, {}
+    for _, r in ipairs(still or {}) do
+      if r.ft and r.state ~= want and same_target(r, sel) and not seen_ft[r.ft] then
+        seen_ft[r.ft] = true
+        except[#except + 1] = r.ft
+      end
     end
+    table.sort(except)
     text = want .. " everywhere" .. (#except > 0 and (" except " .. table.concat(except, ", ")) or "")
   elseif #fts > 0 then
     text = want .. " in " .. table.concat(fts, ", ") .. (#fts == 1 and " only" or "")
@@ -258,7 +263,7 @@ local function finish(sel, want, working, mems, ctx)
     end
   end
   local changed = #M_
-  return keep, { removed = removed, written = written, reach = reach(removed, written, want), still_differs = still,
+  return keep, { removed = removed, written = written, reach = reach(removed, written, want, still, sel), still_differs = still,
     changed = changed }
 end
 

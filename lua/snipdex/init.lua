@@ -189,10 +189,8 @@ function M.attach()
   if not S.active then M.setup({}) end
   ensure()
   catalog().discover_all()
-  state().attach()
   local copies = require("snipdex.copies")
   intake().link_of = copies.link_of
-  state().set_replaced(copies.mark)
   -- A snippet file that fails to load is announced once (§8.4, S77).
   intake().on_change(function(_, what)
     -- Copies are checked when anything loads, on the next tick (§12.3).
@@ -202,7 +200,20 @@ function M.attach()
         msg = intake().load_errors()[what.load_error] })
     end
   end)
+  -- The attach checks run first (§8.2); nothing that could raise runs
+  -- before them, and what follows is guarded: snipdex stands down rather
+  -- than raise into LuaSnip's config.
   local ok, why = intake().attach()
+  if ok then
+    local sok, serr = pcall(function()
+      state().attach()
+      state().set_replaced(copies.mark)
+    end)
+    if not sok then
+      intake().stand_down("setting up state failed: " .. tostring(serr))
+      ok, why = false, intake().stood_down()
+    end
+  end
   S.attached = true
   store().reread()
   register_all()

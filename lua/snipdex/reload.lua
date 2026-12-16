@@ -17,27 +17,44 @@ end
 ---@param only_user boolean?
 ---@return { reloaded: string[], removed: string[] }
 function M.pass(only_user)
-  local seen, out = {}, { reloaded = {}, removed = {} }
+  local out = { reloaded = {}, removed = {} }
+  -- A file loaded for several filetypes has one load set per filetype:
+  -- all of them are judged together.
+  local by_path, order = {}, {}
   for _, set in pairs(intake.sets()) do
     local path = set.cpath
-    if path and not seen[path] then
-      local col = catalog.get(set.collection)
-      if not only_user or (col and col.tier == "user") then
-        seen[path] = true
-        local now = stamp(path)
-        if not now then
-          -- Gone: its loaded instances are invalidated; nothing is stopped.
-          for _, inst in ipairs(set.insts) do
-            if intake.alive(inst) then
-              pcall(function() inst:invalidate() end)
-              intake.touch_instance(inst)
-            end
+    local col = path and catalog.get(set.collection)
+    if path and (not only_user or (col and col.tier == "user")) then
+      if not by_path[path] then
+        by_path[path] = {}
+        order[#order + 1] = path
+      end
+      table.insert(by_path[path], set)
+    end
+  end
+  table.sort(order)
+  for _, path in ipairs(order) do
+    local sets = by_path[path]
+    local now = stamp(path)
+    if not now then
+      -- Gone: every loaded instance of it is invalidated; nothing is stopped.
+      for _, set in ipairs(sets) do
+        for _, inst in ipairs(set.insts) do
+          if intake.alive(inst) then
+            pcall(function() inst:invalidate() end)
+            intake.touch_instance(inst)
           end
-          out.removed[#out.removed + 1] = path
-        elseif now ~= set.stamp then
-          local ok = pcall(require("luasnip.loaders").reload_file, path)
-          if ok then out.reloaded[#out.reloaded + 1] = path end
         end
+      end
+      out.removed[#out.removed + 1] = path
+    else
+      local changed = false
+      for _, set in ipairs(sets) do
+        if now ~= set.stamp then changed = true end
+      end
+      if changed then
+        local ok = pcall(require("luasnip.loaders").reload_file, path)
+        if ok then out.reloaded[#out.reloaded + 1] = path end
       end
     end
   end
@@ -46,14 +63,19 @@ function M.pass(only_user)
   return out
 end
 
-local scheduled = false
---- Schedule one pass for this tick, however many events ask.
+local scheduled = nil -- nil, or whether the pass may stay limited to your roots
+--- Schedule one pass for this tick, however many events ask; a full pass
+--- when any of them asked for one.
 function M.schedule(only_user)
-  if scheduled then return end
-  scheduled = true
+  if scheduled ~= nil then
+    scheduled = scheduled and only_user == true
+    return
+  end
+  scheduled = only_user == true
   vim.schedule(function()
-    scheduled = false
-    pcall(M.pass, only_user)
+    local limited = scheduled
+    scheduled = nil
+    pcall(M.pass, limited)
   end)
 end
 

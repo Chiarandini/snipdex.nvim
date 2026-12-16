@@ -200,8 +200,14 @@ function M.context(spec)
   if win == 0 then win = vim.api.nvim_get_current_win() end
   local buf = vim.api.nvim_win_get_buf(win)
   local cur = vim.api.nvim_win_get_cursor(win)
-  local probe = table.concat({ win, buf, vim.api.nvim_buf_get_changedtick(buf), cur[1], cur[2],
-    vim.bo[buf].filetype }, ":")
+  -- filetype_extend changes E without touching the buffer: the redirects
+  -- of the buffer's filetypes are part of the key (§10.5).
+  local redirect_of = require("luasnip.session").ft_redirect
+  local parts = { win, buf, vim.api.nvim_buf_get_changedtick(buf), cur[1], cur[2], vim.bo[buf].filetype }
+  for _, ft in ipairs(vim.split(vim.bo[buf].filetype, ".", { plain = true })) do
+    parts[#parts + 1] = table.concat(redirect_of[ft] or {}, ",")
+  end
+  local probe = table.concat(parts, ":")
   local m = S.memo[win]
   if m and m.probe == probe then return make(m.F, m.E) end
   local both = vim.api.nvim_win_call(win, function()
@@ -375,18 +381,26 @@ local function guarded(fn, inst)
   return true -- show too much rather than hide by accident
 end
 
+local ours = setmetatable({}, { __mode = "k" })
+
 function M.install(inst, o, _)
   local show = o.show_condition
   local matches = rawget(inst, "_expandable") and S.DUP_MATCHES or o.matches
-  rawset(inst, "show_condition", function(ltc)
+  local sc = function(ltc)
     if not guarded(M.visible, inst) then return false end
     return show(ltc)
-  end)
-  rawset(inst, "matches", function(self, ...)
+  end
+  local m = function(self, ...)
     if not guarded(M.expandable, inst) then return nil end
     return matches(self, ...)
-  end)
+  end
+  ours[sc], ours[m] = true, true
+  rawset(inst, "show_condition", sc)
+  rawset(inst, "matches", m)
 end
+
+--- Whether a function is one of the wrappers (the originals-miss check).
+function M.is_ours(fn) return fn ~= nil and ours[fn] == true end
 
 --- Attach: learn LuaSnip's shared defaults, then wrap every live instance
 --- from now on.
@@ -397,6 +411,7 @@ function M.attach()
   S.PLAIN = require("luasnip.nodes.util.trig_engines").plain(nil, nil)
   S.DUP_MATCHES = require("luasnip.nodes.duplicate").duplicate_expandable(probe).matches
   intake.on_alive = M.install
+  intake.is_ours = M.is_ours
 end
 
 --- Whether a snippet id is offered in a window (the host's item filter, §11.1).

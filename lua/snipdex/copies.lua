@@ -399,8 +399,7 @@ function M.copy(id, ft)
   for _, inst in ipairs(copy_instances()) do
     local info = intake.info(inst) or {}
     local link = info.link or {}
-    if link.kind == "v1" and link.rec.collection == id.collection and link.rec.file == id.file
-      and (link.rec.name or "") == (id.name or "") and vim.tbl_contains(info.ftlist, ft) then
+    if link.kind == "v1" and policy.same_selector(link.rec, id) and vim.tbl_contains(info.ftlist, ft) then
       local src = rawget(inst, "_source") or rawget(intake.base_of(inst), "_source") or {}
       return { path = src.file, line = src.line, existing = true }
     end
@@ -420,7 +419,12 @@ function M.copy(id, ft)
   -- Already inserted but not saved: found, not duplicated.
   local needle = link_text(rec, nil):sub(1, -3) -- without the closing brace
   for i, line in ipairs(vim.api.nvim_buf_get_lines(buf, 0, -1, false)) do
-    if line:find(needle, 1, true) then return { path = path, line = i, buf = buf, pending = true } end
+    local at = line:find(needle, 1, true)
+    -- The needle must end where a field ends: `nth = 1` is not `nth = 12`.
+    local after = at and line:sub(at + #needle, at + #needle + 1)
+    if after and (after == " }" or after:sub(1, 1) == ",") then
+      return { path = path, line = i, buf = buf, pending = true }
+    end
   end
 
   local o = original_of(id)

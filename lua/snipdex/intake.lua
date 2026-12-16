@@ -72,6 +72,11 @@ local alive = M.alive
 local function stand_down(reason)
   if not S.stood_down then S.stood_down = reason end
 end
+M.stand_down = stand_down
+
+--- Whether a function is one of snipdex's wrappers (set by state).
+---@type fun(fn: any): boolean
+M.is_ours = function() return false end
 
 -- Attach checks (§8.2). Returns nil and a reason on the first that fails.
 local function checks()
@@ -234,6 +239,11 @@ local function pass1(snippets, opts)
         local base = base_of(inst)
         local o = S.originals[base]
         if not o then
+          -- A base already wrapped but missing from originals: its own
+          -- values are lost, so snipdex stands down (§8.2).
+          if M.is_ours(rawget(base, "show_condition")) or M.is_ours(rawget(base, "matches")) then
+            error("a miss in originals")
+          end
           o = { show_condition = base.show_condition, matches = base.matches,
             own_priority = rawget(base, "priority"), hidden = rawget(base, "hidden") }
           S.originals[base] = o
