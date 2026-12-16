@@ -166,7 +166,7 @@ end
 ---@return table report
 function M.run(inputs, load)
   local report = { converted = {}, unresolved = {}, ambiguous = {}, unreliable = {}, unnamed = {}, pending = {},
-    kept_existing = {}, already = 0, written = false }
+    kept_existing = {}, already = 0, already_by = {}, written = false }
   local cause, detail = store.refusal()
   if cause then
     report.refused, report.detail = cause, detail
@@ -195,6 +195,7 @@ function M.run(inputs, load)
       local h = M.hash(r)
       if migrated[h] then
         report.already = report.already + 1
+        report.already_by.config = (report.already_by.config or 0) + 1
       else
         olds[#olds + 1] = { rec = r, source = "config", state = "off", hash = h }
       end
@@ -208,6 +209,7 @@ function M.run(inputs, load)
       local h = M.hash({ input = "noethervim-tex", option = opt, value = v })
       if migrated[h] then
         report.already = report.already + 1
+        report.already_by.tex = (report.already_by.tex or 0) + 1
       else
         olds[#olds + 1] = { tex = opt, value = v, source = "tex", hash = h }
       end

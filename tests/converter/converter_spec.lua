@@ -88,6 +88,7 @@ local r2 = snipdex.migrate({ disabled = disabled, toggles = toggles, tex = tex, 
 -- already: six processed snippets_disabled entries (the pending one is
 -- not hashed) and both NoetherVim-tex options.
 H.eq("S19: a second run converts nothing new", { #r2.converted, r2.already, read(policy_path) }, { 0, 8, before })
+H.eq("and says which inputs were already in", r2.already_by, { config = 6, tex = 2 })
 
 -- A choice you changed since is never reverted: <C-y> on the converted h.
 snipdex.set({ { selector = { collection = "fx-vscode", file = "snippets/markdown.json", name = "Heading", ft = "markdown" },
