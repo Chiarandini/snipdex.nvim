@@ -262,10 +262,13 @@ local function join_set(inst, info, kind, collection, file, ft)
   local set = S.sets[key]
   if not set then
     set = { key = key, kind = kind, collection = collection, file = file, ft = ft, fmt = info.fmt,
-      unnamed = info.unnamed, insts = {}, member = {}, gen = 0 }
+      unnamed = info.unnamed, insts = {}, member = {}, gen = 0, fts = {} }
     S.sets[key] = set
   end
   set.unnamed = info.unnamed
+  -- Every filetype its members are filed under, so a context finds the
+  -- sets that can apply without walking every instance.
+  for _, f in ipairs(info.ftlist) do set.fts[f] = true end
   if not set.member[inst] then
     set.member[inst] = true
     set.insts[#set.insts + 1] = inst

@@ -235,25 +235,27 @@ local function unconditional(base)
 end
 
 local function evaluate(ctx)
-  local gen = intake.generation() .. ":" .. store.generation() .. ":" .. (S.override and S.override_id or 0)
-  if ctx.gen == gen then return ctx end
-  ctx.gen = gen
+  local ig, sg, og = intake.generation(), store.generation(), S.override and S.override_id or 0
+  if ctx.ig == ig and ctx.sg == sg and ctx.og == og then return ctx end
+  ctx.ig, ctx.sg, ctx.og = ig, sg, og
   local res = setmetatable({}, { __mode = "k" })
   local on = {}
-  local Eset = {}
-  for _, ft in ipairs(ctx.E) do Eset[ft] = true end
-  intake.each(function(inst, info)
-    if not info then return end
-    local applies = false
-    for _, ft in ipairs(info.ftlist) do
-      if Eset[ft] then applies = true break end
+  -- Only the load sets some member of which is filed under a filetype of E.
+  for _, set in pairs(intake.sets()) do
+    local hit = false
+    for ft in pairs(set.fts) do
+      if ctx.Eorder[ft] then hit = true break end
     end
-    if applies then
-      local r = M.resolve(inst, ctx)
-      res[inst] = r
-      if r.state == "on" then on[#on + 1] = inst end
+    if hit then
+      for _, inst in ipairs(set.insts) do
+        if res[inst] == nil and intake.alive(inst) and not intake.is_superseded(inst) then
+          local r = M.resolve(inst, ctx)
+          res[inst] = r
+          if r.applies and r.state == "on" then on[#on + 1] = inst end
+        end
+      end
     end
-  end)
+  end
   -- Repeats (§10.3): among on instances, one kept per identity: the first
   -- by E's order of its applying filetype, then the most recently added.
   -- The aliases of one entry are not repeats of each other: the key is the
