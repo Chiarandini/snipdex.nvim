@@ -219,20 +219,33 @@ function M.discover_plugin(p)
   end
   if m then
     for _, n in ipairs(m.notes) do note(p.name .. ": " .. n) end
+    -- Ids of entries in a format this snipdex does not know: pending.
+    entry.pending_ids = {}
+    for _, sid in ipairs(m.skipped_ids or {}) do
+      entry.pending_ids[(new_id(sid))] = true
+    end
+    local main -- the main collection, which one id-less entry per format joins
     for _, e in ipairs(m.entries) do
       local root = e.path == "." and real or (real .. "/" .. e.path)
       local id, unnamed = new_id(e.id)
-      local c = add_collection({ id = id, plugin = p.name, label = e.label, default = e.default,
-        provenance = "manifest", roots = {}, runtime = false, files = {}, unnamed = unnamed })
+      local c
+      if e.id == nil and main then
+        c = main
+      else
+        c = add_collection({ id = id, plugin = p.name, label = e.label, default = e.default,
+          provenance = "manifest", roots = {}, runtime = false, files = {}, unnamed = unnamed })
+        if c and e.id == nil then main = c end
+        if c then entry.ids[#entry.ids + 1] = id end
+      end
       if c then
         if e.format == "lua" then
           if vim.fn.isdirectory(root) == 1 then merge_files(c, "lua", root, lua_files(root)) else set_root(c, "lua", root) end
         else
           merge_files(c, "vscode", root, vscode_files(root, p.name) or {})
         end
-        entry.ids[#entry.ids + 1] = id
       end
     end
+    entry.declared = #entry.ids
     entry.status = #entry.ids > 0 and "ok" or "none"
     return entry
   end
@@ -249,6 +262,7 @@ function M.discover_plugin(p)
       if vs then merge_files(c, "vscode", real, vs) end
       if lua then merge_files(c, "lua", lua_root, lua) end
       entry.ids[1] = id
+      entry.declared = 1
       entry.status = "ok"
       return entry
     end
@@ -284,7 +298,9 @@ function M.add_user_root(path, label)
     id = "@user"
   else
     label = label or vim.fs.basename(norm)
-    if type(label) ~= "string" or label == "" or not label:match("^[A-Za-z0-9._-]+$") then
+    -- §6.4: an empty or duplicate label is rejected; so is `/`, which
+    -- would make `@user/<label>` ambiguous.
+    if type(label) ~= "string" or label == "" or label:find("/", 1, true) then
       note(("extra root %s: no usable label (got %s)"):format(path, vim.inspect(label)))
       return nil, "no usable label"
     end
@@ -299,6 +315,18 @@ function M.add_user_root(path, label)
   local existing = state.collections[id]
   if existing then return existing end
   local real = paths.real(norm)
+  -- One directory is one root: a second id for it would make snippets'
+  -- names depend on which id wins a tie.
+  for oid, oc in pairs(state.collections) do
+    for _, r in pairs(oc.roots) do
+      local orr = paths.real(r) or vim.fs.normalize(r)
+      if orr == (real or norm) then
+        if label then state.labels[label] = nil end
+        note(("root %s is already registered as %s; not added again"):format(path, oid))
+        return nil, "duplicate root"
+      end
+    end
+  end
   local c = add_collection({ id = id, label = label or nil, default = "on", provenance = "user",
     roots = { lua = real or norm }, runtime = false, files = real and lua_files(real) or {} })
   paths.add_root(norm)
@@ -356,7 +384,7 @@ function M.locate(cpath)
     for fmt, root in pairs(c.roots) do
       local croot = paths.comparable(root)
       local rel = paths.relative(cpath, croot)
-      if rel and (not best_len or #croot > best_len) then
+      if rel and (not best_len or #croot > best_len or (#croot == best_len and c.id < best.id)) then
         best, best_rel, best_fmt, best_len = c, rel, fmt, #croot
       end
     end
@@ -412,7 +440,9 @@ function M.main_collection(plugin)
     unnamed = (not prefix) and "collection id" or nil })
   if entry then
     if not vim.tbl_contains(entry.ids, id) then table.insert(entry.ids, 1, id) end
-    entry.status = "ok"
+    -- A plugin whose manifest was skipped stays skipped: its records keep
+    -- reading pending while it loads its own snippets (§6.3, F-CLAIMS).
+    if entry.status ~= "skipped" then entry.status = "ok" end
   end
   return c
 end
@@ -435,7 +465,9 @@ function M.claims(dir)
   for _, p in ipairs(port.list()) do
     if paths.real(p.dir) == real then
       local e = M.discover_plugin(p)
-      return e.status == "ok" and #e.ids > 0
+      -- Only what a manifest or a convention declares: a plugin that
+      -- loads its own snippets (or adds them from code) is not claimed.
+      return e.status == "ok" and (e.declared or 0) > 0
     end
   end
   return false

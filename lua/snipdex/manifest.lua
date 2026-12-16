@@ -13,9 +13,11 @@ M.VERSION = 1
 
 local ID = "^[A-Za-z0-9._-]+$"
 
+-- Absolute, home-relative or escaping its plugin. `~` is refused here
+-- because vim.fs.normalize expands it even with expand_env off.
 local function bad_path(p)
-  return type(p) ~= "string" or p == "" or p:sub(1, 1) == "/" or p:match("^%a:[/\\]") ~= nil
-    or ("/" .. p .. "/"):find("/../", 1, true) ~= nil
+  return type(p) ~= "string" or p == "" or p:sub(1, 1) == "/" or p:sub(1, 1) == "~"
+    or p:match("^%a:[/\\]") ~= nil or ("/" .. p .. "/"):find("/../", 1, true) ~= nil
 end
 
 ---@class snipdex.ManifestEntry
@@ -29,6 +31,7 @@ end
 ---@field name string? replaces the install name
 ---@field entries snipdex.ManifestEntry[]
 ---@field notes string[] one line per skipped entry or ignored problem
+---@field skipped_ids string[] ids of entries skipped for a format this snipdex does not know: their records read pending
 
 --- Parse a manifest's text. Returns nil and a reason when the whole plugin
 --- must be skipped (malformed file, missing or unknown version).
@@ -50,28 +53,42 @@ function M.parse(text)
   if type(data.collections) ~= "table" or not vim.islist(data.collections) then
     return nil, "collections is not a list"
   end
-  local ids, paths, main_seen = {}, {}, false
+  -- One entry without id per format: together they are the main
+  -- collection, as a plugin's conventions are (a package.json at the root
+  -- beside luasnippets/). Paths overlap only within a format.
+  local ids, paths, main = {}, { lua = {}, vscode = {} }, {}
+  out.skipped_ids = {}
   for i, e in ipairs(data.collections) do
     local function skip(why) out.notes[#out.notes + 1] = ("entry %d skipped: %s"):format(i, why) end
     if type(e) ~= "table" then skip("not an object")
-    elseif e.format ~= "lua" and e.format ~= "vscode" then skip("unknown format " .. vim.inspect(e.format))
+    elseif e.format ~= "lua" and e.format ~= "vscode" then
+      skip("unknown format " .. vim.inspect(e.format))
+      -- A format a later snipdex knows: its records wait for it.
+      if type(e.id) == "string" and e.id:match(ID) then out.skipped_ids[#out.skipped_ids + 1] = e.id end
     elseif bad_path(e.path) then skip("bad path " .. vim.inspect(e.path))
     elseif e.id ~= nil and (type(e.id) ~= "string" or not e.id:match(ID)) then skip("bad id " .. vim.inspect(e.id))
     elseif e.default ~= nil and e.default ~= "on" and e.default ~= "off" then skip("bad default " .. vim.inspect(e.default))
-    elseif e.id == nil and main_seen then skip("a second entry without id")
+    elseif e.id == nil and main[e.format] then skip("a second entry without id for format " .. e.format)
+    elseif e.id == nil and main.default and main.default ~= (e.default or "on") then
+      skip("the main collection's entries differ in default")
     elseif e.id ~= nil and ids[e.id] then skip("duplicate id " .. e.id)
     else
-      local norm = vim.fs.normalize(e.path)
+      local norm = vim.fs.normalize(e.path, { expand_env = false })
       local overlap
-      for p in pairs(paths) do
+      for p in pairs(paths[e.format]) do
         if norm == p or vim.startswith(norm, p .. "/") or vim.startswith(p, norm .. "/") or p == "." or norm == "." then
           overlap = p
         end
       end
       if overlap then skip("path overlaps " .. overlap)
       else
-        paths[norm] = true
-        if e.id == nil then main_seen = true else ids[e.id] = true end
+        paths[e.format][norm] = true
+        if e.id == nil then
+          main[e.format] = true
+          main.default = e.default or "on"
+        else
+          ids[e.id] = true
+        end
         out.entries[#out.entries + 1] = {
           id = e.id, label = type(e.label) == "string" and e.label or nil,
           format = e.format, path = norm, default = e.default or "on",

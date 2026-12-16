@@ -297,6 +297,7 @@ function M.resolve(rec)
     for name, p in pairs(catalog.plugins()) do
       if p.prefix == prefix or name == prefix then
         if p.status == "skipped" then return { status = "pending", why = "manifest skipped" } end
+        if p.pending_ids and p.pending_ids[id] then return { status = "pending", why = "needs a newer snipdex" } end
         if not id:find("/", 1, true) then return { status = "pending", why = "no snippets added yet" } end
         return { status = "orphaned", why = "no such collection" }
       end

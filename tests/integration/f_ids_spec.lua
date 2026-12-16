@@ -56,4 +56,15 @@ vs_files["snippet-collections.json"] = manifest({ { format = "vscode", path = ".
 H.ok("the VS Code layout names its snippets", #vs_before > 5)
 H.eq("a VS Code plugin adopting a manifest with path \".\" keeps every identity",
   child(layout("vsadopt", vs_files), "fx-vs"), vs_before)
+-- Both formats at once (conventions: package.json at the root and
+-- luasnippets/ as one main collection) adopting a manifest with one
+-- id-less entry per format (review fix, 2026-12-15).
+local both = { ["package.json"] = fx .. "/fx-vscode/package.json", snippets = fx .. "/fx-vscode/snippets",
+  luasnippets = fx .. "/fx-lua/luasnippets" }
+local both_before = child(layout("bothconv", both), "fx-both")
+H.ok("the two-format layout names snippets of both", vim.iter(both_before):any(function(l) return l:find("snippets/markdown.json", 1, true) end)
+  and vim.iter(both_before):any(function(l) return l:find('"file":"markdown.lua"', 1, true) end))
+both["snippet-collections.json"] = manifest({ { format = "vscode", path = "." }, { format = "lua", path = "luasnippets" } })
+H.eq("adopting a manifest with one id-less entry per format keeps every identity",
+  child(layout("bothadopt", both), "fx-both"), both_before)
 H.done()
