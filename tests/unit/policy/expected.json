@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "migrated": [
+"sha256:aa",
+"sha256:bb"
+  ],
+  "records": [
+42,
+{"collection":"a","state":"off"},
+{"collection":"a","state":"on"},
+{"collection":"b","name":null,"state":"off"},
+{"collection":"b","name":true,"state":"off"},
+{"collection":"b","name":{"o":1},"state":"off"},
+{"collection":"b","ft":"all","state":"off"},
+{"collection":"b","name":"n","state":"maybe"},
+{"collection":"b","name":"n","except":"tex","state":"off"},
+{"collection":"b","nth":1.5,"trigger":"x","file":"f.lua","state":"off"},
+{"collection":"b","file":"x.lua","kind":"auto","state":"off"},
+{"collection":"ctl\u0001\u007f","state":"off"},
+{"collection":"friendly-snippets","ft":"python","state":"off"},
+{"collection":"fx-lua","file":"markdown.lua","trigger":"fxiff","nth":2,"state":"on"},
+{"collection":"fx-lua","file":"markdown.lua","trigger":"fxiff","nth":10,"state":"on"},
+{"collection":"fx-lua","file":"markdown.lua","name":"fxiff prose","hint":{"trigger":"fxiff","nth":1},"state":"off","_a":{"x":1},"_note":"mine"},
+{"collection":"tab\there","state":"off"},
+{"collection":"zebra","state":"on"},
+{"collection":"Émile","state":"on"},
+{"tier":"plugin","kind":"auto","state":"off"},
+{"tier":"plugin","ft":"tex","state":"off"}
+  ],
+  "_comment": "hello",
+  "zeta": {"b":1,"a":[1,2]}
+}

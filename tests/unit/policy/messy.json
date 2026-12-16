@@ -1,0 +1,29 @@
+{
+  "zeta": {"b": 1,   "a": [1, 2]},
+  "records": [
+    {"state": "off", "collection": "friendly-snippets", "ft": "python"},
+    {"collection": "Émile", "state": "on"},
+    {"collection": "zebra", "state": "on"},
+    {"state":"off","collection":"fx-lua","file":"markdown.lua","name":"fxiff prose","hint":{"nth":1,"trigger":"fxiff"},"_note":"mine","_a":{"x": 1}},
+    {"collection": "fx-lua", "file": "markdown.lua", "trigger": "fxiff", "nth": 2, "state": "on"},
+    {"collection": "fx-lua", "file": "markdown.lua", "trigger": "fxiff", "nth": 10, "state": "on"},
+    {"tier": "plugin", "kind": "auto", "state": "off"},
+    {"tier": "plugin", "ft": "tex", "state": "off"},
+    {"collection": "a", "state": "on"},
+    {"collection": "a", "state": "off"},
+    {"collection": "b", "nth": 1.5, "trigger": "x", "file": "f.lua", "state": "off"},
+    {"collection": "b", "name": true, "state": "off"},
+    {"collection": "b", "name": null, "state": "off"},
+    {"collection": "b", "name": {"o": 1}, "state": "off"},
+    {"collection": "b", "name": "n", "state": "maybe"},
+    {"collection": "b", "name": "n", "except": "tex", "state": "off"},
+    {"collection": "b", "ft": "all", "state": "off"},
+    {"collection": "b", "file": "x.lua", "kind": "auto", "state": "off"},
+    {"collection":"tab\there","state":"off"},
+    {"collection":"ctl\u0001\u007F","state":"off"},
+    42
+  ],
+  "migrated": ["sha256:bb", "sha256:aa"],
+  "version": 1,
+  "_comment": "hello"
+}
