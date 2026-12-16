@@ -43,6 +43,9 @@ local function ensure()
     if ok and type(r) == "table" then host = r end
   end
   catalog().configure({ curated = opts.curated, tiers = host.tiers })
+  local uroot = opts.user_root
+  if uroot == nil then uroot = vim.fn.stdpath("config") .. "/LuaSnip" end
+  require("snipdex.copies").configure({ user_root = uroot })
   local path = opts.policy_file
   if path == nil then path = vim.fn.stdpath("config") .. "/snippet-policy.json" end
   store().configure({ path = path, host_defaults = opts.host_defaults, host_config = host })
@@ -124,13 +127,47 @@ function M.setup(opts)
       end)
     end,
   })
-  -- Another instance may have changed the policy file (§9.3).
+  -- Another instance may have changed the policy file (§9.3); a file of
+  -- yours may have gone (§8.4).
   vim.api.nvim_create_autocmd("FocusGained", {
     group = group,
     callback = function()
       if S.ensured then M.reread() end
+      if S.attached then require("snipdex.reload").schedule(true) end
     end,
   })
+  -- Plugins changed: one reload pass per tick (§8.4).
+  vim.api.nvim_create_autocmd("User", {
+    group = group,
+    pattern = { "LazyInstall", "LazyUpdate", "LazySync", "LazyClean", "LazyRestore" },
+    callback = function()
+      if S.attached then require("snipdex.reload").schedule(false) end
+    end,
+  })
+  -- File protection (§13), decided when a file is read.
+  if S.opts.protect_files ~= false then
+    vim.api.nvim_create_autocmd("BufReadPost", {
+      group = group,
+      callback = function(ev)
+        ensure()
+        if not S.indexed then
+          S.indexed = true
+          catalog().index_plugins()
+        end
+        require("snipdex.protect").apply(ev.buf)
+      end,
+    })
+  end
+end
+
+--- Who owns a file (§13): "yours", "installed", "checkout" or nil, and its
+--- collection.
+---@param path string
+---@return string?, string?
+function M.access(path)
+  ensure()
+  local a, c = require("snipdex.protect").access(path)
+  return a, c
 end
 
 --- Read the policy file again (on focus, when the picker opens), and load
@@ -153,8 +190,13 @@ function M.attach()
   ensure()
   catalog().discover_all()
   state().attach()
+  local copies = require("snipdex.copies")
+  intake().link_of = copies.link_of
+  state().set_replaced(copies.mark)
   -- A snippet file that fails to load is announced once (§8.4, S77).
   intake().on_change(function(_, what)
+    -- Copies are checked when anything loads, on the next tick (§12.3).
+    copies.schedule_check()
     if what and what.load_error then
       store().notice("refused", what.load_error, { reason = "load_error", path = what.load_error,
         msg = intake().load_errors()[what.load_error] })
@@ -417,6 +459,15 @@ function M._row_state(row, e, sctx)
   end
   row.state = st
   row.reason = row.unnamed and "unnamed" or reason_of(res)
+  if res.replaced then row.replaced_by = short(res.replaced) end
+  local info = intake().info(kept)
+  if info and info.link then
+    local cs = require("snipdex.copies").status(kept)
+    row.copy = { status = cs.status, why = cs.why }
+    if cs.status ~= "ok" and cs.status ~= "none" then
+      row.reason = row.reason and (row.reason .. ", " .. cs.status) or cs.status
+    end
+  end
   row.winner = plain_record(res.held and res.gate_w or res.w)
   row.held = res.held or nil
   if res.shadowed_by then row.shadowed_by = short(res.shadowed_by) end
@@ -436,6 +487,36 @@ function M.set(items, want)
   if S.attached then register_all() end
   return res
 end
+
+--- The wrapper copies use (§12.1): `replaces(link, snip_or_ms)`.
+function M.replaces(link, snip) return require("snipdex.copies").replaces(link, snip) end
+
+--- Copy an original into your root (§12.1), in the buffer, unsaved.
+---@param id table the original's identity (a row's `id`)
+---@param ctx { ft: string }|{ win: integer } the row's filetype, or a window
+---@return table `{ path, line, buf }` or `{ refused = cause }`
+function M.copy(id, ctx)
+  ensure()
+  local ft = ctx and ctx.ft
+  if not ft then
+    local sctx = state().context(ctx)
+    local r = identity().resolve(id)
+    local e = r.entries and r.entries[1]
+    local res = e and state().result(e.instances[1], sctx)
+    ft = res and res.ft or sctx.F[1]
+  end
+  return require("snipdex.copies").copy(id, ft)
+end
+
+--- The current original's text, for a diff (§12.3).
+function M.original(id) return require("snipdex.copies").original(id) end
+
+--- Restore an original: delete the copy's block in the buffer, unsaved.
+function M.restore(copy_id) return require("snipdex.copies").restore(copy_id) end
+
+--- Acknowledge a copy (record the original's current hash), or unlink an
+--- orphaned one; in the buffer, unsaved.
+function M.acknowledge(copy_id) return require("snipdex.copies").acknowledge(copy_id) end
 
 --- Whether a LuaSnip snippet id is offered in a window: the host's
 --- completion item filter (§11.1, G17).
@@ -468,6 +549,8 @@ function M.audit()
     checks = { store_source = intake().store_source(), hook = S.attached and not intake().stood_down(),
       guard = intake().guard(), stood_down = intake().stood_down(), wrapper_errors = state().errors() },
     held_back = vim.tbl_keys(S.held_back or {}),
+    copies = require("snipdex.copies").check(),
+    invalid_links = require("snipdex.copies").invalid_links(),
     policy = { status = store().doc().status, err = store().doc().err,
       invalid = store().doc().invalid, host_invalid = store().host_invalid() },
   }

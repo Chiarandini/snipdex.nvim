@@ -33,7 +33,7 @@ function L.noethervim_defaults(curated_ids)
   end
 end
 
----@param opts? { policy: string?, host_defaults: function?, host_config: table?, curated: string[]?, no_runtime: boolean?, plugins: table[]? }
+---@param opts? { policy: string?, host_defaults: function?, host_config: table?, curated: string[]?, no_runtime: boolean?, plugins: table[]?, user_root: string? }
 function L.start(opts)
   opts = opts or {}
   vim.fn.mkdir(L.config, "p")
@@ -49,7 +49,7 @@ function L.start(opts)
   C.stub_port(list)
   local snipdex = require("snipdex")
   snipdex.setup({
-    user_root = fx .. "/user/LuaSnip",
+    user_root = opts.user_root or (fx .. "/user/LuaSnip"),
     policy_file = L.policy_path,
     curated = opts.curated or { "fx-manifest", "fx-manifest/*" },
     host_config = function() return opts.host_config or {} end,

@@ -305,6 +305,33 @@ function M.add_user_root(path, label)
   return c
 end
 
+--- Rescan every collection's files after plugins changed (§8.4), and
+--- discover plugins installed since.
+function M.rescan()
+  for _, c in pairs(state.collections) do
+    for fmt, root in pairs(c.roots) do
+      local real = paths.real(root) or root
+      if fmt == "lua" and vim.fn.isdirectory(real) == 1 then
+        local files = lua_files(real)
+        for rel, f in pairs(c.files) do
+          if f.format ~= "lua" then files[rel] = f end
+        end
+        c.files = files
+      elseif fmt == "vscode" then
+        local vs = vscode_files(real) or {}
+        for rel, f in pairs(c.files) do
+          if f.format ~= "vscode" then vs[rel] = f end
+        end
+        c.files = vs
+      end
+    end
+  end
+  for _, p in ipairs(port.list()) do
+    if not state.plugins[p.name] then M.discover_plugin(p) end
+  end
+  state.version = state.version + 1
+end
+
 --- Rescan your roots' Lua files: a root may have been created, or gained
 --- files (a copy, a new `<ft>/` file) since it was registered.
 function M.rescan_user_roots()

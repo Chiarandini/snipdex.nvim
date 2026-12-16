@@ -19,7 +19,7 @@ end
 function C.stub_port(list)
   require("snipdex.port")._set({
     list = function() return list end,
-    installed_root = function() return nil end,
+    installed_root = function() return C.installed_root end,
     loading_plugin = function() return C.loading end,
     own_dir = function() return C.manager_dir end,
   })

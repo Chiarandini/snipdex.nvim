@@ -34,6 +34,10 @@ local S = {
   dirs = {},    -- frames under these are never an author
 }
 
+--- The link a copy's object carries (set by snipdex.copies).
+---@type fun(obj: table): table?
+M.link_of = nil
+
 --- Called for every live instance after an add, with its `originals`
 --- entry: where policy installs its wrappers (Phase 2).
 ---@type fun(inst: table, o: table, info: table)?
@@ -190,13 +194,13 @@ local function attribute_file(file)
     if entry and entry.status == "ok" then c, rel, fmt = catalog.locate(cpath) end
   end
   if c then
-    return { collection = c.id, tier = c.tier, file = rel, fmt = fmt, unnamed = c.unnamed }
+    return { collection = c.id, tier = c.tier, file = rel, fmt = fmt, unnamed = c.unnamed, cpath = cpath }
   end
   -- A file under no declared root (§9.6): its plugin's main collection, or
   -- yours; its snippets are unnamed.
   local plugin = catalog.plugin_of(cpath)
   local col = plugin and catalog.main_collection(plugin) or catalog.runtime_collection("@user")
-  return { collection = col.id, tier = col.tier, file = nil, path = cpath,
+  return { collection = col.id, tier = col.tier, file = nil, path = cpath, cpath = cpath,
     fmt = file:match("%.lua$") and "lua" or "vscode", unnamed = "outside a declared root" }
 end
 
@@ -224,6 +228,8 @@ local function pass1(snippets, opts)
     for _, addable in ipairs(list) do
       local container = rawget(addable, "addable") or addable -- a DupAddable's original
       local csrc = rawget(container, "_source")
+      -- A copy's link (§12.1), recorded by replaces() on the object it wraps.
+      local link = M.link_of and M.link_of(container)
       for pos, inst in ipairs(addable:retrieve_all()) do
         local base = base_of(inst)
         local o = S.originals[base]
@@ -240,6 +246,7 @@ local function pass1(snippets, opts)
         local p = opts.override_priority or o.own_priority or opts.default_priority or 1000
         rawset(inst, "priority", (OFFSET[a.tier] or 0) + clamp(p))
         add.entries[#add.entries + 1] = { inst = inst, base = base, o = o, ft = ft, pos = pos, attr = a,
+          link = link or (M.link_of and M.link_of(base)),
           line = type(src) == "table" and src.line or nil }
       end
     end
@@ -266,6 +273,12 @@ local function join_set(inst, info, kind, collection, file, ft)
     S.sets[key] = set
   end
   set.unnamed = info.unnamed
+  -- The file as it was when loaded, for the reload pass (§8.4).
+  if kind ~= "runtime" and info.cpath then
+    set.cpath = info.cpath
+    local st = vim.uv.fs_stat(info.cpath)
+    set.stamp = st and (st.mtime.sec .. "." .. st.mtime.nsec .. ":" .. st.size) or nil
+  end
   -- Every filetype its members are filed under, so a context finds the
   -- sets that can apply without walking every instance.
   for _, f in ipairs(info.ftlist) do set.fts[f] = true end
@@ -318,6 +331,7 @@ local function pass2(add, opts)
       local a = e.attr
       info.collection, info.tier, info.file, info.fmt = a.collection, a.tier, a.file, a.fmt
       info.path, info.runtime, info.site, info.unnamed = a.path, a.runtime or false, a.site, a.unnamed
+      info.cpath, info.link = a.cpath, e.link
       info.base, info.pos, info.line, info.seq = e.base, e.pos, e.line, add.seq
       info.kind = inst.snippetType or opts.type or "snippets"
       info.load_ft = add.kft or e.ft

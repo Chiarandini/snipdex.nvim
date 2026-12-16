@@ -19,13 +19,14 @@ local S = {
   DEFAULT_SHOW = nil,
   PLAIN = nil,
   DUP_MATCHES = nil,
-  replaced = nil,  -- fun(inst, ctx): copy? (Phase 3)
+  mark_replaced = nil, -- copies' step 0
   errors = 0,
 }
 
---- Where copies plug in (Phase 3): a function telling whether an on copy
---- replaces this instance in the context.
-function M.set_replaced(fn) S.replaced = fn end
+--- Where copies plug in: marks `res[orig].replaced` for the originals an
+--- on copy replaces among the instances applying in a context.
+---@param fn fun(res: table, applying: table[])
+function M.set_replaced(fn) S.mark_replaced = fn end
 
 -- Records, indexed by what they target ------------------------------------
 
@@ -241,7 +242,7 @@ local function evaluate(ctx)
   if ctx.ig == ig and ctx.sg == sg and ctx.og == og then return ctx end
   ctx.ig, ctx.sg, ctx.og = ig, sg, og
   local res = setmetatable({}, { __mode = "k" })
-  local on = {}
+  local applying = {}
   -- Only the load sets some member of which is filed under a filetype of E.
   for _, set in pairs(intake.sets()) do
     local hit = false
@@ -252,11 +253,19 @@ local function evaluate(ctx)
       for _, inst in ipairs(set.insts) do
         if res[inst] == nil and intake.alive(inst) and not intake.is_superseded(inst) then
           local r = M.resolve(inst, ctx)
+          r.replaced = false
           res[inst] = r
-          if r.applies and r.state == "on" then on[#on + 1] = inst end
+          if r.applies then applying[#applying + 1] = inst end
         end
       end
     end
+  end
+  -- Step 0 (§9.2): an on copy replaces its original wherever it applies.
+  if S.mark_replaced then S.mark_replaced(res, applying) end
+  local on = {}
+  for _, inst in ipairs(applying) do
+    local r = res[inst]
+    if r.state == "on" and not r.replaced then on[#on + 1] = inst end
   end
   -- Repeats (§10.3): among on instances, one kept per identity: the first
   -- by E's order of its applying filetype, then the most recently added.
@@ -331,9 +340,9 @@ function M.result(inst, ctx)
   local r = ctx.res[inst]
   if not r then
     r = M.resolve(inst, ctx)
+    r.replaced = false
     ctx.res[inst] = r
   end
-  if r.replaced == nil then r.replaced = S.replaced and S.replaced(inst, ctx) or false end
   return r
 end
 
