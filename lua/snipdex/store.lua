@@ -62,13 +62,15 @@ function M.reread()
     S.gen = S.gen + 1
     S.records = nil
   end
+  -- Once per damage: the same damage read again is not announced again.
   if doc.status == "damaged" then
     local e = doc.err or {}
-    M.notice("damaged", tostring(S.path), { line = e.line, col = e.col, msg = e.msg, conflict = doc.conflict })
+    M.notice("damaged", ("%s:%s:%s:%s"):format(S.path, e.line or "", e.col or "", e.msg or ""),
+      { path = S.path, line = e.line, col = e.col, msg = e.msg, conflict = doc.conflict })
   elseif doc.status == "newer" then
-    M.notice("damaged", tostring(S.path), { newer = true, version = doc.version })
+    M.notice("damaged", ("%s:newer:%s"):format(S.path, doc.version), { path = S.path, newer = true, version = doc.version })
   elseif doc.status == "unreadable" then
-    M.notice("damaged", tostring(S.path), { msg = doc.err and doc.err.msg })
+    M.notice("damaged", ("%s:unreadable"):format(S.path), { path = S.path, msg = doc.err and doc.err.msg })
   end
   return doc
 end

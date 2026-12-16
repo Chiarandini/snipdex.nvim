@@ -134,9 +134,10 @@ end
 
 --- Run `code` in a fresh process started on the same config and policy
 --- file (a restart, or a second instance); returns what it prints.
-function L.child(code)
+function L.child(code, plugins)
   local env = vim.fn.environ()
   env.SNIPDEX_L2_CODE = code
+  env.SNIPDEX_L2_PLUGINS = plugins and vim.json.encode(plugins) or nil
   env.SNIPDEX_TMP = T.tmp
   local r = vim.system({ "nvim", "--headless", "--clean", "-u", T.root .. "/tests/minimal_init.lua", "-l",
     T.root .. "/tests/integration/l2_child.lua" }, { env = env, text = true }):wait()
