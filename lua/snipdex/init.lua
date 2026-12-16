@@ -179,14 +179,13 @@ function M.setup(opts)
   end
 end
 
---- Who owns a file (§13): "yours", "installed", "checkout" or nil, and its
---- collection.
+--- Who owns a file (§13): "yours", "installed", "checkout" or nil, its
+--- collection, and its file within the collection.
 ---@param path string
----@return string?, string?
+---@return string?, string?, string?
 function M.access(path)
   ensure()
-  local a, c = require("snipdex.protect").access(path)
-  return a, c
+  return require("snipdex.protect").access(path)
 end
 
 --- Read the policy file again (on focus, when the picker opens), and load
