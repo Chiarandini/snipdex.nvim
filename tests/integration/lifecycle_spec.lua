@@ -87,7 +87,11 @@ H.ok("S42: switching one off still works", r.saved and L.tab("fxbold") == "fxbol
 H.eq("S42: the runtime pack's records read pending until it adds again",
   require("snipdex.identity").resolve({ collection = "fx-runtime", name = "runtime one" }).status, "pending")
 L.buf("tex")
-H.eq("S42: tex reloads too", L.tab("fxuuid") ~= "", true)
+local tex_alive = 0
+for _, sn in ipairs(ls.get_snippets("tex") or {}) do
+  if require("snipdex.intake").alive(sn) then tex_alive = tex_alive + 1 end
+end
+H.ok("S42: tex reloads too", tex_alive > 0 and #snipdex.snippets({ ft = "tex" }) > 0, tex_alive)
 
 -- S64: a root created after startup, then ls.cleanup(), then an edit.
 snipdex.add_user_root({ path = late, label = "late" })

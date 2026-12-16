@@ -16,5 +16,12 @@ else
   local fts = vim.env.SNIPDEX_FTS
   C.load(fts and fts ~= "" and vim.split(fts, ",") or nil)
 end
+if vim.env.SNIPDEX_ORDER_PROBE == "1" then
+  for _, s in ipairs(require("luasnip").get_snippets("markdown")) do
+    if s.trigger == "fxdate" and require("snipdex.intake").alive(s) then
+      io.stderr:write(rawget(s, "_expandable") and "markdown-duplicate" or "markdown-original")
+    end
+  end
+end
 io.stdout:write(table.concat(C.dump(), "\n") .. "\n")
 os.exit(0)

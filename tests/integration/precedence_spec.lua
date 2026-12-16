@@ -93,6 +93,21 @@ vim.wait(50) -- LuasnipSnippetsAdded, which resets blink's cache, fires a tick l
 H.eq("S47: each fx-vscode snippet is offered once", { count("fxbold"), count("fxdate"), count("fxdup") }, { 1, 1, 2 })
 H.eq("S47: a switched-off one stays off on Tab", L.tab("fxh"), "fxh")
 
+-- S47 again, with a leftover that LuaSnip does not collapse: the same file
+-- loaded standalone (for `all`, under another key), so two live instances
+-- of each snippet apply and §10.3 keeps one.
+require("luasnip.loaders.from_vscode").load_standalone({ path = fx .. "/fx-vscode/snippets/markdown.json" })
+vim.wait(50)
+local live = 0
+for _, ft in ipairs({ "markdown", "all" }) do
+  for _, sn in ipairs(ls.get_snippets(ft) or {}) do
+    if sn.trigger == "fxbold" and require("snipdex.intake").alive(sn) then live = live + 1 end
+  end
+end
+H.ok("S47: two live instances of fxbold apply (a real repeat)", live >= 2, live)
+H.eq("S47: offered once", count("fxbold"), 1)
+H.eq("S47: Tab expands it once", L.tab("fxbold"), "****")
+
 -- S71: then ls.cleanup(); duplicates born invalidated still obey.
 ls.cleanup()
 vim.wait(300, function() return #(ls.get_snippets("markdown") or {}) > 0 end)

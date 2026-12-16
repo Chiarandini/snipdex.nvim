@@ -150,6 +150,19 @@ dofile(mgr .. "/loader.lua").run(require("fx_tail").setup)
 H.eq("a tail call run by the manager is credited to the plugin being configured",
   identity.of(find("tex", "fxmgr")), { collection = "fx-tail", name = "via manager" })
 C.manager_dir, C.loading = nil, nil
+-- S50's other half: the same tail-calling setup run from a config file is
+-- credited to you, with its call site for health.
+local cfg = T.tmp .. "/config-snips.lua"
+vim.fn.writefile({ "require('fx_tail2').setup()", "return true" }, cfg)
+vim.fn.writefile({ "local M = {}", "function M.setup()", "  local ls = require('luasnip')",
+  "  return ls.add_snippets('tex', { ls.snippet({ trig = 'fxcfg', name = 'from config' }, { ls.text_node('x') }) })",
+  "end", "return M" }, plug .. "/lua/fx_tail2.lua")
+dofile(cfg)
+H.eq("S50: from a config file, a tail-called add is yours", identity.of(find("tex", "fxcfg")),
+  { collection = "@user", name = "from config" })
+local credited = require("snipdex").audit().runtime_credited_to_user
+H.ok("S50: health lists it with its call site", vim.iter(credited):any(function(c)
+  return c.site and c.site:find("config-snips.lua:1", 1, true) ~= nil end), vim.inspect(credited))
 
 -- I-READD (§8.2, E12): a re-added object keeps one offset; an object
 -- re-added under its own key is invalidated by LuaSnip, and not wrapped.
@@ -186,16 +199,19 @@ H.eq("and counted for health", intake.superseded_count(), 1)
 local function child(fts)
   local env = vim.fn.environ()
   env.SNIPDEX_FTS = fts
+  env.SNIPDEX_ORDER_PROBE = "1"
   local r = vim.system({ "nvim", "--headless", "--clean", "-u", T.root .. "/tests/minimal_init.lua", "-l",
     T.root .. "/tests/integration/corpus_dump.lua" }, { env = env, text = true }):wait()
-  return r.stdout, r.code
+  return r.stdout, r.code, r.stderr
 end
-local first = child("markdown,all,tex,lua,rmd")
+local first, _, order = child("markdown,all,tex,lua,rmd")
+local _, _, default_order = child("")
+H.eq("I-DUPORDER: the two orders really differ", { order, default_order }, { "markdown-original", "markdown-duplicate" })
 H.eq("I-DUPORDER: markdown before all gives the golden dump", vim.split(first, "\n", { trimempty = true }),
   vim.fn.readfile(golden))
 local runs, same = 20, 0
 for _ = 1, runs do
-  local out, code = child("")
+  local out, code = child("all,markdown,tex,lua,rmd")
   if code == 0 and vim.deep_equal(vim.split(out, "\n", { trimempty = true }), vim.fn.readfile(golden)) then
     same = same + 1
   end

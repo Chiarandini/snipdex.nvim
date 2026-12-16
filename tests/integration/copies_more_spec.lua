@@ -119,7 +119,6 @@ for _, key in ipairs({ "Leading newline", "Trailing empty line", "Brackets", "En
   want[key] = table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n")
   if ls.session.current_nodes[vim.api.nvim_get_current_buf()] then pcall(ls.unlink_current) end
   local c = snipdex.copy(rr.id, { ft = "markdown" })
-  vim.api.nvim_buf_call(c.buf, function() vim.cmd([[silent %s/\(name = "\)\(]] .. key .. [[\)"/\1\2 mine"/]]) end)
   save(c.buf)
   want[key] = { trig = rr.triggers[1], text = want[key] }
 end
@@ -136,6 +135,11 @@ for key, w in pairs(want) do
   local got = table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n")
   if ls.session.current_nodes[vim.api.nvim_get_current_buf()] then pcall(ls.unlink_current) end
   H.eq("S72: the copy of " .. key .. " expands exactly as the original did", got, w.text)
+  local orig_row
+  for _, rr in ipairs(snipdex.snippets({ ft = "markdown" }, { collection = "fx-vscode" })) do
+    if rr.id.name == key then orig_row = rr end
+  end
+  H.eq("S72: and the original reads replaced: " .. key, orig_row and orig_row.state, "replaced")
 end
 local function copy_inst(trig)
   for _, kind in ipairs({ "snippets", "autosnippets" }) do

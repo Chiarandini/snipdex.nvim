@@ -175,7 +175,9 @@ H.eq("no members here: asked for one of its filetypes (fxrtft files itself under
 reset()
 L.buf("markdown")
 local ms = L.row("fxumsa")
-L.set(ms.id, "off")
+local msr = L.set(ms.id, "off")
+H.eq("S54: an entry record is written for the ms()", msr.results[1].written,
+  { { collection = "@user", file = "markdown.lua", name = "user multi", hint = { trigger = "fxumsa", nth = 1 }, state = "off" } })
 H.ok("S54: both aliases off", L.tab("fxumsa") == "fxumsa" and L.tab("fxumsb") == "fxumsb")
 local out = L.child([[local L = ... L.buf("markdown") return L.tab("fxumsa") .. "|" .. L.tab("fxumsb")]])
 H.eq("S54: after a restart", out, "fxumsa|fxumsb")
@@ -186,13 +188,18 @@ local writes = 0
 local orig_write = P.write_text
 P.write_text = function(...) writes = writes + 1 return orig_write(...) end
 L.buf("markdown")
+-- Two rows that are on, from different filetypes (markdown, rmd), each
+-- judged in its own context, and an unnamed one.
+local VARS = { collection = "fx-vscode", file = "snippets/markdown.json", name = "Vars" }
 r = snipdex.set({
   { selector = HEADING, ctx = { ft = "markdown" } },
-  { selector = { collection = "fx-runtime", name = "runtime one" }, ctx = { ft = "tex" } },
+  { selector = VARS, ctx = { ft = "rmd" } },
   { selector = unnamed.id, ctx = { ft = "markdown" } },
 }, "off")
 P.write_text = orig_write
-H.eq("S60: two switched, the unnamed refused alone", { #r.results[1].written, r.results[2].already, r.results[3].refused },
-  { 1, "off", "unnamed" })
+H.eq("S60: two switched, each a record; the unnamed refused alone",
+  { #r.results[1].written, #r.results[2].written, r.results[3].refused }, { 1, 1, "unnamed" })
+L.buf("rmd")
+H.eq("S60: the rmd row is off in rmd", L.tab("fxvars"), "fxvars")
 H.eq("S60: one write", writes, 1)
 H.done()

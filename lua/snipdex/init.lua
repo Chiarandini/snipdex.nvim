@@ -144,6 +144,25 @@ function M.setup(opts)
       if S.attached then require("snipdex.reload").schedule(false) end
     end,
   })
+  -- A per-file symlink inside a root of yours (stow without folding,
+  -- S65): LuaSnip's write watcher resolves the saved file to its target,
+  -- outside the root, and never matches it; its libuv watcher catches the
+  -- save only sometimes. Snipdex tells the watcher the path inside the
+  -- root, which it does match.
+  vim.api.nvim_create_autocmd("BufWritePost", {
+    group = group,
+    callback = function(ev)
+      if not S.attached then return end
+      pcall(function()
+        local given = vim.fs.normalize(vim.fn.fnamemodify(ev.file, ":p"))
+        local cpath = require("snipdex.paths").comparable(given)
+        local c = catalog().locate(cpath)
+        if c and c.tier == "user" and vim.uv.fs_realpath(given) ~= cpath then
+          require("luasnip.loaders.fs_watchers").write_notify(cpath)
+        end
+      end)
+    end,
+  })
   -- File protection (§13), decided when a file is read.
   if S.opts.protect_files ~= false then
     vim.api.nvim_create_autocmd("BufReadPost", {
@@ -494,6 +513,11 @@ end
 ---@return table
 function M.set(items, want)
   ensure()
+  -- Each item is judged on what loads in its context, as its row was.
+  for _, item in ipairs(items) do
+    local ok, _, E = pcall(context_fts, item.ctx)
+    for _, ft in ipairs(ok and E or {}) do M.load(nil, ft) end
+  end
   local res = require("snipdex.actions").set(items, want)
   if S.attached then register_all() end
   return res
@@ -551,9 +575,21 @@ function M.audit()
   for _, e in ipairs(identity().entries()) do
     if e.id.unnamed then unnamed[e.id.unnamed] = (unnamed[e.id.unnamed] or 0) + 1 end
   end
+  -- Runtime adds credited to you, with where they were made (§7.2, S50).
+  local credited, seen_site = {}, {}
+  intake().each(function(_, info)
+    if info and info.runtime and info.collection == "@user" then
+      local key = info.site or "?"
+      if not seen_site[key] then
+        seen_site[key] = true
+        credited[#credited + 1] = { site = info.site }
+      end
+    end
+  end)
   return {
     collections = M.collections(),
     unnamed = unnamed,
+    runtime_credited_to_user = credited,
     superseded = intake().superseded_count(),
     load_errors = intake().load_errors(),
     notes = catalog().notes(),

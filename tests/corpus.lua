@@ -30,6 +30,15 @@ end
 function C.load(fts)
   local ls = require("luasnip")
   ls.setup({ loaders_store_source = true, enable_autosnippets = true })
+  -- A registration loads the current buffer's filetypes and `all` at once
+  -- (lazy_load), and a collection created later loads every filetype
+  -- already marked loaded, in hash order. For an order that starts with
+  -- another filetype, that one is current and the only one marked loaded.
+  if fts and fts[1] and fts[1] ~= "all" then
+    vim.cmd("enew")
+    vim.bo.filetype = fts[1]
+    require("luasnip.session").loaded_fts = { [fts[1]] = true }
+  end
   C.stub_port(C.plugins())
   local catalog = require("snipdex.catalog")
   catalog.add_user_root(fx .. "/user/LuaSnip", false)
