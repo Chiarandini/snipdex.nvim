@@ -76,7 +76,7 @@ end
 -- running instance; plugin roots load as LuaSnip's lazy loaders do. `paths`
 -- is never nil: a nil `paths` scans the whole runtimepath.
 local function register(c)
-  if off_as_whole(c) then
+  if not (S.preview and S.preview[c.id]) and off_as_whole(c) then
     S.held_back = S.held_back or {}
     S.held_back[c.id] = true
     return
@@ -351,10 +351,30 @@ local function context_fts(ctx)
 end
 M._context_fts = context_fts
 
---- Load a filetype as LuaSnip does on first entering a buffer of it.
----@param collection string? ignored until Phase 2: every collection loads
----@param ft string
+--- The filetypes of a context (§5): F and E.
+---@param ctx? table
+---@return string[] F, string[] E
+function M.filetypes(ctx) return context_fts(ctx) end
+
+--- A copy's two sides for a diff: `{ mine, theirs, file, line }`.
+function M.diff(copy_id) return require("snipdex.copies").diff(copy_id) end
+
+--- Load a filetype as LuaSnip does on first entering a buffer of it. With a
+--- collection held back (off as a whole, §8.3), it is registered first, so
+--- its snippets can be previewed; they stay off until switched on.
+---@param collection string?
+---@param ft string?
 function M.load(collection, ft)
+  if collection and S.attached and S.held_back and S.held_back[collection] then
+    local c = catalog().get(collection)
+    if c then
+      S.held_back[collection] = nil
+      S.preview = S.preview or {}
+      S.preview[collection] = true
+      register(c)
+    end
+  end
+  if not ft then return end
   local session = require("luasnip.session")
   if ft and not session.loaded_fts[ft] then
     -- Every loader LuaSnip's own load_lazy_loaded calls: a filetype marked
@@ -596,6 +616,13 @@ function M._row_state(row, e, sctx)
   if info and info.link then
     local cs = require("snipdex.copies").status(kept)
     row.copy = { status = cs.status, why = cs.why }
+    local link = info.link
+    if link and link.kind == "v1" then
+      local o = {}
+      for _, f in ipairs(require("snipdex.policy").FIELDS) do o[f] = link.rec[f] end
+      o.state = nil
+      row.copy.original = o
+    end
     if cs.status ~= "ok" and cs.status ~= "none" then
       row.reason = row.reason and (row.reason .. ", " .. cs.status) or cs.status
     end

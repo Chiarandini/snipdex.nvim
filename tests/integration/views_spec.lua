@@ -57,4 +57,10 @@ H.ok("it names fx-vscode as off in tex and its autosnippets held", items["fx-vsc
   and vim.tbl_contains(items["fx-vscode"].off_in, "tex") and items["fx-vscode"].autosnippets_held, vim.inspect(items))
 snipdex._check_new_collections()
 H.eq("not again on this machine", #vim.tbl_filter(function(n) return n.kind == "new_collection_off" end, notices), 1)
+-- A held-back collection previewed: registered, its snippets off.
+H.eq("fx-manifest/extra is held back", vim.tbl_contains(snipdex.audit().held_back, "fx-manifest/extra"), true)
+snipdex.load("fx-manifest/extra", "markdown")
+local prev = vim.tbl_filter(function(r) return r.collection == "fx-manifest/extra" end, snipdex.snippets({ ft = "markdown" }))
+H.ok("previewing loads its snippets, which stay off", #prev == 1 and prev[1].state == "off", vim.inspect(prev))
+H.eq("filetypes() of a context", { snipdex.filetypes({ ft = "rmd" }) }, { { "rmd" }, { "rmd", "all" } })
 H.done()

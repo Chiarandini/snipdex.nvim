@@ -467,6 +467,23 @@ local function copy_in_buffer(id)
   return { inst = inst, buf = buf, text = text, call = c.call, link = c.link_node, expr = c.expr, path = file }
 end
 
+--- A copy's two sides for a diff (§12.3 `<A-d>`): the copy's expression and
+--- what a fresh copy of the current original would hold.
+---@param id table the copy's identity
+---@return { mine: string[], theirs: string[], file: string?, line: integer? }|{ refused: string }
+function M.diff(id)
+  local inst = copy_by_identity(id)
+  if not inst then return { refused = "no such copy" } end
+  local link = intake.info(inst).link
+  if not link or link.kind ~= "v1" then return { refused = "untracked" } end
+  local mine = copy_expression(inst)
+  local cur = M.original(link.rec)
+  if not mine or cur.refused then return { refused = cur.refused or "copy not found" } end
+  local theirs = cur.format == "lua" and cur.text
+    or vim.split(extract.json_expression(link.rec.name, cur.entry, rawget(intake.base_of(inst), "name")), "\n", { plain = true })
+  return { mine = vim.split(mine, "\n", { plain = true }), theirs = theirs, file = cur.file, line = cur.line }
+end
+
 --- Restore the original (§12.3): delete the copy's block in the buffer,
 --- unsaved; saving brings the original back.
 function M.restore(id)
