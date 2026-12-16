@@ -106,6 +106,15 @@ local function register_all()
   for _, c in ipairs(catalog().list()) do register(catalog().get(c.id)) end
 end
 
+--- Whether a path has an extension one of LuaSnip's loaders reads: Lua,
+--- VS Code JSON (`.json`, `.jsonc`, `.code-snippets`) or SnipMate.
+---@param path string
+---@return boolean
+local function snippet_like(path)
+  local ext = (path:match("%.([%w%-]+)$") or ""):lower()
+  return ext == "lua" or ext == "json" or ext == "jsonc" or ext == "code-snippets" or ext == "snippets"
+end
+
 --- At startup. Cheap: it records options and registers autocommands.
 ---@param opts? snipdex.Opts
 function M.setup(opts)
@@ -168,6 +177,11 @@ function M.setup(opts)
     vim.api.nvim_create_autocmd("BufReadPost", {
       group = group,
       callback = function(ev)
+        -- Only a file LuaSnip's loaders read, or a plugin's package.json or
+        -- manifest (JSON too), can be a snippet file. Anything else is left
+        -- before snipdex loads its catalog: the file Neovim starts on is
+        -- read during startup.
+        if not snippet_like(ev.file) then return end
         ensure()
         if not S.indexed then
           S.indexed = true

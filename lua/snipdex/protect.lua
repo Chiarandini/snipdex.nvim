@@ -23,13 +23,20 @@ function M.access(path)
   local plugin = catalog.plugin_of(cpath)
   if plugin == "LuaSnip" then return nil end -- LuaSnip's own tree
   if c and c.tier == "user" then return "yours", c.id, rel end
-  if not c then
-    -- A plugin's package.json or manifest, when the plugin has collections.
-    local entry = plugin and catalog.discover(plugin)
-    if not (entry and entry.status == "ok" and META[vim.fs.basename(cpath)]) then return nil end
-    c = catalog.get(entry.ids[1])
-    rel = nil
+  if not c and plugin then
+    -- Its plugin may not be discovered yet (a file opened before LuaSnip
+    -- loads, as `nvim <plugin>/snippets/x.json` does): discover it, then
+    -- look again.
+    local entry = catalog.discover(plugin)
+    if entry and entry.status == "ok" then
+      c, rel = catalog.locate(cpath)
+      -- A plugin's package.json or manifest, when the plugin has collections.
+      if not c and META[vim.fs.basename(cpath)] then
+        c, rel = catalog.get(entry.ids[1]), nil
+      end
+    end
   end
+  if not c then return nil end
   local p
   for _, q in ipairs(port.list()) do
     if q.name == (c and c.plugin) then p = q end
