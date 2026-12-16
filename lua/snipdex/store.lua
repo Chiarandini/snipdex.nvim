@@ -146,11 +146,14 @@ function M.refusal()
 end
 
 --- Apply a change to a fresh read of the file and write it once: `remove`
---- records (by selector and state) and `add` records. Returns ok, error.
+--- records (by selector and state), `add` records, and add `hashes` to
+--- `migrated` (the converter's, in the same write as its records, §17).
+--- Returns ok, error.
 ---@param remove table[]
 ---@param add table[]
+---@param hashes string[]?
 ---@return boolean, string?
-function M.write(remove, add)
+function M.write(remove, add, hashes)
   local doc = M.reread()
   if doc.status ~= "ok" and doc.status ~= "absent" then return false, doc.status end
   local keep = {}
@@ -175,7 +178,11 @@ function M.write(remove, add)
   end
   -- A copy: the cached doc must stay what was read, so the re-read below
   -- sees the change.
-  local out = { migrated = doc.migrated, records = keep, invalid = doc.invalid, unknown = doc.unknown }
+  local migrated = vim.deepcopy(doc.migrated or {})
+  for _, h in ipairs(hashes or {}) do
+    if not vim.tbl_contains(migrated, h) then migrated[#migrated + 1] = h end
+  end
+  local out = { migrated = migrated, records = keep, invalid = doc.invalid, unknown = doc.unknown }
   local text = policy.encode(out)
   if doc.text == text then return true end
   local ok, err = policy.write_text(S.path, text)

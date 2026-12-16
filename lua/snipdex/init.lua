@@ -527,6 +527,22 @@ function M.set(items, want)
   return res
 end
 
+--- The one-time converter (§17): today's NoetherVim choices into the
+--- policy file. `inputs = { toggles = path, disabled = list, tex = { conventions,
+--- acronyms }, tex_collection?, config_dir? }`. Returns the report; on a
+--- run that converted something, emits SnipdexNotice `converted`.
+---@param inputs table
+---@return table report
+function M.migrate(inputs)
+  ensure()
+  local report = require("snipdex.migrate").run(inputs or {}, function(ft) M.load(nil, ft) end)
+  if S.attached then register_all() end
+  if report.written then
+    store().notice("converted", tostring(#(report.converted or {})), { report = report })
+  end
+  return report
+end
+
 --- The wrapper copies use (§12.1): `replaces(link, snip_or_ms)`.
 function M.replaces(link, snip) return require("snipdex.copies").replaces(link, snip) end
 
