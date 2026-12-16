@@ -165,7 +165,7 @@ local function original_of(rec)
   if r.status ~= "resolved" then return nil, r end
   local e = r.entries[1]
   local inst = e.instances[1]
-  local info = intake.info(inst)
+  local info = intake.info(inst) or {}
   local trigger = rawget(intake.base_of(inst), "trigger")
   -- Its place among the file's snippets with that trigger, for find_call.
   local nth, count = 1, 1
@@ -182,7 +182,7 @@ end
 --- The current original's text, for a diff (§14 `C.original`): a Lua
 --- original's call, or what a fresh copy of a JSON original would hold.
 ---@param rec table an identity
----@return { text: string[], file: string, line: integer?, format: string, hash: string? }|{ refused: string }
+---@return { text: string[]?, file: string?, line: integer?, format: string?, hash: string?, entry: table?, material: table?, refused: string? }
 function M.original(rec)
   local o, r = original_of(rec)
   if not o then return { refused = r and r.status or "not found" } end
@@ -219,7 +219,7 @@ end
 -- A copy's replaces call in `src`: by its recorded line when it has one,
 -- else (an ms(), which records none) by its link's text.
 local function locate_copy(inst, src)
-  local info = intake.info(inst)
+  local info = intake.info(inst) or {}
   local root = extract.parse(src)
   local calls = extract.replaces_calls(root, src)
   local line = info and info.line
@@ -388,8 +388,8 @@ function M.copy(id, ft)
   end
   -- An existing copy of it for this filetype opens instead.
   for _, inst in ipairs(copy_instances()) do
-    local info = intake.info(inst)
-    local link = info.link
+    local info = intake.info(inst) or {}
+    local link = info.link or {}
     if link.kind == "v1" and link.rec.collection == id.collection and link.rec.file == id.file
       and (link.rec.name or "") == (id.name or "") and vim.tbl_contains(info.ftlist, ft) then
       local src = rawget(inst, "_source") or rawget(intake.base_of(inst), "_source") or {}
@@ -415,10 +415,11 @@ function M.copy(id, ft)
   end
 
   local o = original_of(id)
-  local auto = o and intake.info(o.inst).kind == "autosnippets"
+  local oinfo = o and intake.info(o.inst)
+  local auto = oinfo ~= nil and oinfo.kind == "autosnippets"
   local copy
   if cur.format == "lua" then
-    local m = cur.material
+    local m = cur.material or {}
     copy = { link = link, body = m.body, keep = m.keep, base = m.base, src_unit = m.src_unit, deps = m.deps,
       dep_names = m.dep_names, auto = auto, mark_auto = m.mark_auto }
   else

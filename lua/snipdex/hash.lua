@@ -77,7 +77,7 @@ local function short_string(src, i)
         buf[#buf + 1] = "\n"
         j = skip_newline(src, j + 1)
       elseif d == "x" then
-        buf[#buf + 1] = string.char(tonumber(src:sub(j + 2, j + 3), 16) or 0)
+        buf[#buf + 1] = string.char(tonumber(src:sub(j + 2, j + 3), 16) or 0) --[[@as integer]]
         j = j + 4
       elseif d == "z" then
         j = j + 2
@@ -88,8 +88,8 @@ local function short_string(src, i)
         buf[#buf + 1] = utf8_char(tonumber(hex or "0", 16))
         j = e or (j + 2)
       elseif d:match("%d") then
-        local digits = src:match("^%d%d?%d?", j + 1)
-        buf[#buf + 1] = string.char(math.min(tonumber(digits), 255))
+        local digits = src:match("^%d%d?%d?", j + 1) or "0"
+        buf[#buf + 1] = string.char(math.min(tonumber(digits) or 0, 255))
         j = j + 1 + #digits
       else
         buf[#buf + 1] = d
