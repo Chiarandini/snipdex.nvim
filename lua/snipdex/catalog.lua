@@ -303,6 +303,21 @@ function M.add_user_root(path, label)
   return c
 end
 
+--- Rescan your roots' Lua files: a root may have been created, or gained
+--- files (a copy, a new `<ft>/` file) since it was registered.
+function M.rescan_user_roots()
+  for _, c in pairs(state.collections) do
+    if c.tier == "user" and c.roots.lua then
+      local real = paths.real(c.roots.lua) or (vim.uv.fs_stat(c.roots.lua) and c.roots.lua)
+      if real and vim.fn.isdirectory(real) == 1 then
+        if c.roots.lua ~= real then c.roots.lua = real end
+        c.files = lua_files(real)
+      end
+    end
+  end
+  state.version = state.version + 1
+end
+
 --- The collection, relative path and format a comparable file belongs to.
 ---@param cpath string
 ---@return snipdex.Collection?, string?, string?

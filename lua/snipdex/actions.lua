@@ -283,6 +283,7 @@ function M.set(items, want)
   if cause then
     return { saved = false, refused = cause, detail = detail, results = {} }
   end
+  catalog.rescan_user_roots() -- your roots gain files between actions
   local doc = store.doc()
   local initial = {}
   for _, r in ipairs(doc.records) do

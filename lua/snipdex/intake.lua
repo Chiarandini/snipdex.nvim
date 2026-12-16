@@ -175,6 +175,14 @@ end
 local function attribute_file(file)
   local cpath = paths.comparable(file)
   local c, rel, fmt = catalog.locate(cpath)
+  if not c and paths.refresh_missing() then
+    -- A root that did not exist when registered exists now: compare again,
+    -- and re-key what was recorded under its old spelling.
+    M.rekey()
+    catalog.rescan_user_roots()
+    cpath = paths.comparable(file)
+    c, rel, fmt = catalog.locate(cpath)
+  end
   if not c then
     -- A plugin not discovered yet: discover it, then look again.
     local plugin = catalog.plugin_of(cpath)
@@ -406,6 +414,32 @@ function M.attach()
   sc.add_snippets = hook
   S.guard = install_guard()
   return true
+end
+
+--- Recompute every add key's comparable form after a root resolved; two
+--- records that now share one are one key: the later supersedes the other.
+function M.rekey()
+  local fresh = {}
+  for _, rec in pairs(S.by_key) do
+    local nk = norm_key(rec.raw)
+    local prev = fresh[nk]
+    if prev then
+      local older, newer = prev, rec
+      local ps = prev.insts[1] and S.info[prev.insts[1]] and S.info[prev.insts[1]].seq or 0
+      local rs = rec.insts[1] and S.info[rec.insts[1]] and S.info[rec.insts[1]].seq or 0
+      if ps > rs then older, newer = rec, prev end
+      for _, inst in ipairs(older.insts) do
+        if alive(inst) then S.superseded[inst] = true end
+        local info = S.info[inst]
+        for _, set in ipairs(info and info.sets or {}) do touch(set) end
+      end
+      fresh[nk] = newer
+    else
+      fresh[nk] = rec
+    end
+  end
+  S.by_key = fresh
+  S.generation = S.generation + 1
 end
 
 --- Live instances snipdex has recorded, with what it knows of each:

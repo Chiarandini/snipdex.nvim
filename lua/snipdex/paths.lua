@@ -40,6 +40,24 @@ function M.add_root(given)
   table.sort(roots, function(a, b) return #a.given > #b.given end)
 end
 
+--- Resolve roots that did not exist when added and now do (§7.1). True
+--- when any did.
+---@return boolean
+function M.refresh_missing()
+  local changed = false
+  for _, r in ipairs(roots) do
+    if not r.real then
+      real_cache[r.given] = nil
+      local real = M.real(r.given)
+      if real then
+        r.real = real
+        changed = true
+      end
+    end
+  end
+  return changed
+end
+
 --- Re-resolve roots that did not exist when added.
 function M.refresh_roots()
   M.forget()

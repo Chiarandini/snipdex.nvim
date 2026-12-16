@@ -72,8 +72,16 @@ function C.load_full()
   list[#list + 1] = { name = "friendly-snippets", dir = friendly }
   list[#list + 1] = { name = "NoetherVim-tex", dir = nvtex }
   C.stub_port(list)
+  -- Default-off collections are not loaded (§8.3); I-STAB covers every
+  -- snippet, so they are switched on.
+  local policy = T.tmp .. "/full-policy.json"
+  vim.fn.writefile({ "{", '  "version": 1,', '  "records": [',
+    '{"collection":"NoetherVim-tex/acronyms","state":"on"},',
+    '{"collection":"NoetherVim-tex/conventions","state":"on"},',
+    '{"collection":"fx-manifest/extra","state":"on"}', "  ]", "}" }, policy)
   local snipdex = require("snipdex")
-  snipdex.setup({ user_root = T.fixtures .. "/user/LuaSnip", curated = { "NoetherVim-tex", "NoetherVim-tex/*" } })
+  snipdex.setup({ user_root = T.fixtures .. "/user/LuaSnip", curated = { "NoetherVim-tex", "NoetherVim-tex/*" },
+    policy_file = policy })
   assert(snipdex.attach())
   package.path = T.fixtures .. "/fx-runtime/lua/?.lua;" .. T.fixtures .. "/fx-runtime/lua/?/init.lua;" .. package.path
   require("fx_runtime").setup()
