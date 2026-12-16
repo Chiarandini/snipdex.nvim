@@ -153,6 +153,13 @@ function M.attach()
   ensure()
   catalog().discover_all()
   state().attach()
+  -- A snippet file that fails to load is announced once (§8.4, S77).
+  intake().on_change(function(_, what)
+    if what and what.load_error then
+      store().notice("refused", what.load_error, { reason = "load_error", path = what.load_error,
+        msg = intake().load_errors()[what.load_error] })
+    end
+  end)
   local ok, why = intake().attach()
   S.attached = true
   store().reread()
