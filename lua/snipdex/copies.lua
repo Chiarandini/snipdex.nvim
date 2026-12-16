@@ -340,6 +340,7 @@ function M.schedule_check()
   vim.schedule(function()
     scheduled = false
     pcall(M.check)
+    pcall(function() require("snipdex.views").notice_orphans() end)
   end)
 end
 

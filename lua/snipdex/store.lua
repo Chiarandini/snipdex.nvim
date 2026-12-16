@@ -31,6 +31,26 @@ function M.notice(kind, item, data)
     data = vim.tbl_extend("force", { kind = kind, items = { item } }, data or {}) })
 end
 
+--- One notice for every item not yet announced this session: `list` holds
+--- `{ key, value }`; the event's `items` are the new values. Nothing is
+--- emitted when all were announced.
+---@param kind string
+---@param list { key: string, value: any }[]
+---@param data table?
+function M.notice_batch(kind, list, data)
+  local fresh = {}
+  for _, it in ipairs(list) do
+    local key = kind .. "\0" .. it.key
+    if not S.notified[key] then
+      S.notified[key] = true
+      fresh[#fresh + 1] = it.value
+    end
+  end
+  if #fresh == 0 then return end
+  pcall(vim.api.nvim_exec_autocmds, "User", { pattern = "SnipdexNotice",
+    data = vim.tbl_extend("force", { kind = kind, items = fresh }, data or {}) })
+end
+
 ---@param opts { path: string|false|nil, host_defaults: function?, host_config: table? }
 function M.configure(opts)
   S.path = opts.path

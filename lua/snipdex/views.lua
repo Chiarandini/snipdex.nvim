@@ -179,6 +179,17 @@ function M.records()
   return out
 end
 
+--- Name orphaned records once per session as they are found (§9.6): one
+--- `orphaned` notice whose items are the new ones, each
+--- `{ record, line, why }`, with `records = true` to tell it from a copy's.
+function M.notice_orphans()
+  local list = {}
+  for _, o in ipairs(M.records().orphaned) do
+    list[#list + 1] = { key = "record\0" .. policy.encode_record(o.record), value = o }
+  end
+  store.notice_batch("orphaned", list, { records = true })
+end
+
 -- Collision report (§10.4): within a tier, a trigger whose winner on Tab
 -- comes down to insertion order (same priority, both on and unconditional,
 -- in one filetype); across tiers, `may lose`.

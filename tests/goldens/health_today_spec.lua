@@ -7,6 +7,11 @@ local T = _G.SNIPDEX_TEST
 local fx = T.fixtures
 local nv = vim.env.NOETHERVIM_DIR or vim.fn.expand("~/git/NoetherVim")
 H.skip_unless(vim.uv.fs_stat(nv .. "/lua/noethervim/health/snippets.lua"), "NoetherVim checkout not found")
+-- The baseline is of the health section before Phase 5 rewrote it on top of
+-- snipdex; from then on NoetherVim's live harness holds the expected output
+-- (S17), and this file stays as the record of what changed.
+H.skip_unless(vim.uv.fs_stat(nv .. "/lua/noethervim/snippets/engine.lua"),
+  "NoetherVim's health is snipdex's since Phase 5 (S17 checks it)")
 package.path = nv .. "/lua/?.lua;" .. nv .. "/lua/?/init.lua;" .. package.path
 vim.opt.rtp:prepend(T.root .. "/tests/goldens/healthprobe")
 package.loaded["lazy.core.config"] = { options = { root = T.tmp .. "/lazy" },
