@@ -33,7 +33,7 @@ function L.noethervim_defaults(curated_ids)
   end
 end
 
----@param opts? { policy: string?, host_defaults: function?, host_config: table?, curated: string[]?, no_runtime: boolean? }
+---@param opts? { policy: string?, host_defaults: function?, host_config: table?, curated: string[]?, no_runtime: boolean?, plugins: table[]? }
 function L.start(opts)
   opts = opts or {}
   vim.fn.mkdir(L.config, "p")
@@ -44,7 +44,9 @@ function L.start(opts)
   end
   local ls = require("luasnip")
   ls.setup({ loaders_store_source = true, enable_autosnippets = true, update_events = "TextChanged,TextChangedI" })
-  C.stub_port(C.plugins())
+  local list = C.plugins()
+  for _, p in ipairs(opts.plugins or {}) do list[#list + 1] = p end
+  C.stub_port(list)
   local snipdex = require("snipdex")
   snipdex.setup({
     user_root = fx .. "/user/LuaSnip",
@@ -72,15 +74,21 @@ end
 
 local src
 --- Labels blink's LuaSnip source offers for `line` in the current buffer.
-function L.menu(line)
+function L.menu(line, source_opts)
+  local s_ = source_opts and require("blink.cmp.sources.snippets.luasnip").new(source_opts) or nil
   src = src or require("blink.cmp.sources.snippets.luasnip").new({})
+  local use = s_ or src
   vim.api.nvim_buf_set_lines(0, 0, -1, false, { line })
   vim.api.nvim_win_set_cursor(0, { 1, #line })
   local got
-  src:get_completions({ line = line, cursor = { 1, #line }, bufnr = vim.api.nvim_get_current_buf() },
+  use:get_completions({ line = line, cursor = { 1, #line }, bufnr = vim.api.nvim_get_current_buf() },
     function(r) got = r end)
   local out = {}
   for _, it in ipairs(got and got.items or {}) do out[#out + 1] = it.label end
+  L.last_items = got and got.items or {}
+  -- blink's sources share one augroup for their cache resets, cleared by
+  -- each new source: after a special one, the default is rebuilt.
+  if s_ then src = nil end
   return out
 end
 function L.offered(line, label) return vim.tbl_contains(L.menu(line), label) end
