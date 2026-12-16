@@ -191,8 +191,10 @@ function M.notice_orphans()
 end
 
 -- Collision report (§10.4): within a tier, a trigger whose winner on Tab
--- comes down to insertion order (same priority, both on and unconditional,
--- in one filetype); across tiers, `may lose`.
+-- comes down to insertion order (same priority, both on, in one filetype),
+-- unless every one of them is conditional: snippets told apart by context
+-- (`iff` for prose and for maths) are an author's design, not an accident
+-- of order. Across tiers, `may lose`.
 local function collisions()
   local undetermined, may_lose = {}, {}
   local by = {}
@@ -223,12 +225,13 @@ local function collisions()
       for _, x in ipairs(on) do
         local info = intake.info(x.inst) or {}
         local k = tostring(info.tier) .. "\0" .. tostring(x.inst.priority)
-        tiers[k] = tiers[k] or {}
-        table.insert(tiers[k], identity.of(x.inst))
+        tiers[k] = tiers[k] or { ids = {}, unconditional = 0 }
+        table.insert(tiers[k].ids, identity.of(x.inst))
+        if state.unconditional(intake.base_of(x.inst)) then tiers[k].unconditional = tiers[k].unconditional + 1 end
       end
-      for k, ids in pairs(tiers) do
-        if #ids > 1 then
-          undetermined[#undetermined + 1] = { ft = ft, trigger = trig, tier = k:match("^(.-)%z"), ids = ids }
+      for k, group in pairs(tiers) do
+        if #group.ids > 1 and group.unconditional > 0 then
+          undetermined[#undetermined + 1] = { ft = ft, trigger = trig, tier = k:match("^(.-)%z"), ids = group.ids }
         end
       end
     end

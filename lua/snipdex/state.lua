@@ -243,6 +243,7 @@ local function unconditional(base)
   if type(rep) ~= "function" then return false end
   return upvalue(rep, "condition") == nil and upvalue(rep, "user_resolve") == nil
 end
+M.unconditional = unconditional
 
 local function evaluate(ctx)
   local ig, sg, og = intake.generation(), store.generation(), S.override and S.override_id or 0
