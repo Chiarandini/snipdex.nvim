@@ -34,10 +34,19 @@ H.eq("S65: a per-file symlink's snippets are yours, by their LuaSnip/ path",
 H.eq("S73: a symlinked <ft>/ directory's snippets are yours, by their LuaSnip/<ft>/ path",
   row("tex", "fxtexdir").id, { collection = "@user", file = "tex/a.lua", name = "fxtexdir",
     hint = { trigger = "fxtexdir", nth = 1 } })
--- Saving through the link reloads (libuv provider).
+-- Saving through the link reloads. LuaSnip's libuv watcher catches this
+-- only sometimes, so snipdex notifies its watchers of the path inside the
+-- root; the spy shows the bridge itself fired, whatever libuv does.
+local fsw = require("luasnip.loaders.fs_watchers")
+local notified = {}
+local orig_notify = fsw.write_notify
+fsw.write_notify = function(p) notified[#notified + 1] = p return orig_notify(p) end
 vim.cmd("edit " .. root .. "/markdown.lua")
 vim.cmd([[silent %s/v1/v2/]])
 vim.cmd("silent write")
+fsw.write_notify = orig_notify
+H.eq("S65: the bridge notified the watcher of the path inside the root", notified,
+  { vim.uv.fs_realpath(root) .. "/markdown.lua" })
 L.buf("markdown")
 local ok = vim.wait(6000, function() return L.tab("fxlinked") == "v2" end, 200)
 H.ok("S65: saving through the link reloads it", ok, L.tab("fxlinked"))

@@ -265,8 +265,7 @@ local function plain(v)
   if v == vim.NIL then return J.NULL end
   -- A non-integer, or an integer beyond 2^53, in its shortest exact form.
   if type(v) == "number" and (v ~= math.floor(v) or math.abs(v) >= 2 ^ 53) then
-    local node = J.parse(("%.17g"):format(v))
-    return node and node.value or v
+    return J.number_as_written(("%.17g"):format(v))
   end
   -- vim.json marks an empty JSON object; it stays an object, never a list.
   if type(v) == "table" and next(v) == nil and getmetatable(v) == vim._empty_dict_mt then return J.EMPTY_OBJECT end

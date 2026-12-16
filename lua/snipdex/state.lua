@@ -203,7 +203,8 @@ function M.context(spec)
   -- filetype_extend changes E without touching the buffer: the redirects
   -- of the buffer's filetypes are part of the key (§10.5).
   local redirect_of = require("luasnip.session").ft_redirect
-  local parts = { win, buf, vim.api.nvim_buf_get_changedtick(buf), cur[1], cur[2], vim.bo[buf].filetype }
+  local parts = { win, buf, vim.api.nvim_buf_get_changedtick(buf), cur[1], cur[2], vim.bo[buf].filetype,
+    S.ft_gen or 0 }
   for _, ft in ipairs(vim.split(vim.bo[buf].filetype, ".", { plain = true })) do
     parts[#parts + 1] = table.concat(redirect_of[ft] or {}, ",")
   end
@@ -412,6 +413,18 @@ function M.attach()
   S.DUP_MATCHES = require("luasnip.nodes.duplicate").duplicate_expandable(probe).matches
   intake.on_alive = M.install
   intake.is_ours = M.is_ours
+  -- Any filetype_extend or filetype_set changes E (§10.5), for `all` and
+  -- for filetypes ft_func adds as much as for the buffer's own.
+  for _, name in ipairs({ "filetype_extend", "filetype_set" }) do
+    local orig = ls[name]
+    if type(orig) == "function" and not rawget(M, "_wrapped_" .. name) then
+      ls[name] = function(...)
+        S.ft_gen = (S.ft_gen or 0) + 1
+        return orig(...)
+      end
+      M["_wrapped_" .. name] = true
+    end
+  end
 end
 
 --- Whether a snippet id is offered in a window (the host's item filter, §11.1).

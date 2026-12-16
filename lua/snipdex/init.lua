@@ -267,6 +267,7 @@ end
 local function context_fts(ctx)
   ctx = ctx or {}
   local util = require("luasnip.util.util")
+  if ctx.F and ctx.E then return ctx.F, ctx.E end
   if ctx.ft then
     local E, seen = {}, {}
     for _, ft in ipairs(util.redirect_filetypes({ ctx.ft, "all" })) do
@@ -289,7 +290,10 @@ M._context_fts = context_fts
 function M.load(collection, ft)
   local session = require("luasnip.session")
   if ft and not session.loaded_fts[ft] then
+    -- Every loader LuaSnip's own load_lazy_loaded calls: a filetype marked
+    -- loaded is skipped by LuaSnip afterwards.
     require("luasnip.loaders.from_lua")._load_lazy_loaded_ft(ft)
+    require("luasnip.loaders.from_snipmate")._load_lazy_loaded_ft(ft)
     require("luasnip.loaders.from_vscode")._load_lazy_loaded_ft(ft)
     session.loaded_fts[ft] = true
   end

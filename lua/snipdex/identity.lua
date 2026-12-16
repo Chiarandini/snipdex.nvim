@@ -322,6 +322,10 @@ function M.resolve(rec)
   if not seen then
     if rec.file == nil then return { status = "pending", why = "no snippets added yet" } end
     if col.files[rec.file] then return { status = "unloaded" } end
+    local entry = col.plugin and catalog.plugins()[col.plugin]
+    if entry and entry.pending_ids and entry.pending_ids[rec.collection] then
+      return { status = "pending", why = "needs a newer snipdex" }
+    end
     return { status = "orphaned", why = "no such file" }
   end
   return { status = "orphaned", why = "no such snippet" }

@@ -64,19 +64,18 @@ local prose = { collection = "fx-lua", file = "markdown.lua", trigger = "fxiff",
 local c1 = snipdex.copy(auto, { ft = "markdown" })
 vim.api.nvim_buf_call(c1.buf, function() vim.cmd("silent write") end)
 vim.wait(300)
+-- An unsaved link for nth = 12 in the file is not a pending copy of nth = 1.
+local lines = vim.api.nvim_buf_get_lines(c1.buf, 0, -1, false)
+for i, l in ipairs(lines) do
+  if l:match("^return {") then
+    table.insert(lines, i + 1, '  replaces({ collection = "fx-lua", file = "markdown.lua", trigger = "fxiff", nth = 12, hash = "x" }, nil),')
+    break
+  end
+end
+vim.api.nvim_buf_set_lines(c1.buf, 0, -1, false, lines)
 local c2 = snipdex.copy(prose, { ft = "markdown" })
-H.ok("C2: the second is copied, not mistaken for the first", not c2.existing and not c2.pending and c2.line ~= nil, vim.inspect(c2))
-vim.api.nvim_buf_call(c2.buf, function() vim.cmd("silent write") end)
-vim.wait(300)
--- An unsaved link with nth = 12 is not the copy of nth = 1.
-local dest = c2.path
-local b = vim.fn.bufadd(dest)
-vim.fn.bufload(b)
-local lines = vim.api.nvim_buf_get_lines(b, 0, -1, false)
-local text = table.concat(lines, "\n"):gsub('trigger = "fxiff", nth = 1,', 'trigger = "fxiff", nth = 12,')
-vim.api.nvim_buf_set_lines(b, 0, -1, false, vim.split(text, "\n"))
-local c3 = snipdex.copy({ collection = "fx-lua", file = "markdown.lua", trigger = "fxiff", nth = 2 }, { ft = "markdown" })
-H.ok("C2: nth = 2 is not found as pending in a line holding nth = 12", not c3.pending, vim.inspect(c3))
+H.ok("C2: nth = 1 is not mistaken for an unsaved nth = 12, nor for the ;fxa copy",
+  not c2.existing and not c2.pending and c2.line ~= nil, vim.inspect(c2))
 
 -- C7: the reach names a filetype your record still keeps apart.
 local EMPTY = '{\n  "version": 1,\n  "migrated": [],\n  "records": []\n}\n'

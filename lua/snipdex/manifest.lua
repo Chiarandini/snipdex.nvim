@@ -32,6 +32,7 @@ end
 ---@field entries snipdex.ManifestEntry[]
 ---@field notes string[] one line per skipped entry or ignored problem
 ---@field skipped_ids string[] ids of entries skipped for a format this snipdex does not know: their records read pending
+---@field skipped_main boolean? an id-less entry was skipped so: the main collection's missing files read pending
 
 --- Parse a manifest's text. Returns nil and a reason when the whole plugin
 --- must be skipped (malformed file, missing or unknown version).
@@ -64,7 +65,11 @@ function M.parse(text)
     elseif e.format ~= "lua" and e.format ~= "vscode" then
       skip("unknown format " .. vim.inspect(e.format))
       -- A format a later snipdex knows: its records wait for it.
-      if type(e.id) == "string" and e.id:match(ID) then out.skipped_ids[#out.skipped_ids + 1] = e.id end
+      if type(e.id) == "string" and e.id:match(ID) then
+        out.skipped_ids[#out.skipped_ids + 1] = e.id
+      elseif e.id == nil then
+        out.skipped_main = true
+      end
     elseif bad_path(e.path) then skip("bad path " .. vim.inspect(e.path))
     elseif e.id ~= nil and (type(e.id) ~= "string" or not e.id:match(ID)) then skip("bad id " .. vim.inspect(e.id))
     elseif e.default ~= nil and e.default ~= "on" and e.default ~= "off" then skip("bad default " .. vim.inspect(e.default))
@@ -80,6 +85,10 @@ function M.parse(text)
           overlap = p
         end
       end
+      -- One directory is one root, whatever the format: the same path for
+      -- two formats would give its files two collections.
+      local other = e.format == "lua" and "vscode" or "lua"
+      if not overlap and paths[other][norm] then overlap = norm .. " (" .. other .. ")" end
       if overlap then skip("path overlaps " .. overlap)
       else
         paths[e.format][norm] = true

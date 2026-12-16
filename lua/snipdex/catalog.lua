@@ -123,13 +123,20 @@ local function vscode_files(root, who)
   local files = {}
   for _, e in ipairs(list) do
     if type(e) == "table" and type(e.path) == "string" then
-      local rel = vim.fs.normalize(e.path):gsub("^%./", "")
-      local langs = type(e.language) == "table" and e.language or { e.language }
-      local f = files[rel] or { format = "vscode", fts = {} }
-      for _, l in ipairs(langs) do
-        if type(l) == "string" and not vim.tbl_contains(f.fts, l) then table.insert(f.fts, l) end
+      -- Joined literally, as LuaSnip joins it: no ~ or $ expansion.
+      local rel = e.path:gsub("\\", "/"):gsub("^%./", ""):gsub("/%./", "/")
+      if rel:sub(1, 1) == "/" or ("/" .. rel .. "/"):find("/../", 1, true) then
+        if who then note(("%s: snippet path %s leaves its package; skipped"):format(who, e.path)) end
+        rel = nil
       end
-      files[rel] = f
+      local langs = type(e.language) == "table" and e.language or { e.language }
+      if rel then
+        local f = files[rel] or { format = "vscode", fts = {} }
+        for _, l in ipairs(langs) do
+          if type(l) == "string" and not vim.tbl_contains(f.fts, l) then table.insert(f.fts, l) end
+        end
+        files[rel] = f
+      end
     end
   end
   if not next(files) then
@@ -224,6 +231,9 @@ function M.discover_plugin(p)
     for _, sid in ipairs(m.skipped_ids or {}) do
       entry.pending_ids[(new_id(sid))] = true
     end
+    -- An id-less entry in an unknown format: part of the main collection
+    -- waits for a later snipdex, so its missing files read pending.
+    if m.skipped_main then entry.pending_ids[(new_id(nil))] = "main" end
     local main -- the main collection, which one id-less entry per format joins
     for _, e in ipairs(m.entries) do
       local root = e.path == "." and real or (real .. "/" .. e.path)
@@ -384,7 +394,15 @@ function M.locate(cpath)
     for fmt, root in pairs(c.roots) do
       local croot = paths.comparable(root)
       local rel = paths.relative(cpath, croot)
-      if rel and (not best_len or #croot > best_len or (#croot == best_len and c.id < best.id)) then
+      -- Equal roots cannot be declared (one directory is one root); should
+      -- two tie anyway, the file's own format decides, then the id.
+      local wants = cpath:match("%.jsonc?$") and "vscode" or cpath:match("%.lua$") and "lua" or nil
+      local better = not best_len or #croot > best_len
+      if not better and #croot == best_len then
+        local mine, theirs = fmt == wants, best_fmt == wants
+        better = (mine and not theirs) or (mine == theirs and c.id < best.id)
+      end
+      if rel and better then
         best, best_rel, best_fmt, best_len = c, rel, fmt, #croot
       end
     end
@@ -512,6 +530,13 @@ end
 ---@return table<string, table>
 function M.plugins() return vim.deepcopy(state.plugins) end
 function M.notes() return vim.deepcopy(state.notes) end
+
+--- For tests: add a collection as discovery would.
+function M._add(c)
+  local added = add_collection(c)
+  for fmt, root in pairs(c.roots or {}) do set_root(added or c, fmt, root) end
+  return added
+end
 
 --- For tests.
 function M._reset()

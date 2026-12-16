@@ -27,6 +27,9 @@ M.EMPTY_OBJECT = setmetatable({}, { __newindex = function() error("EMPTY_OBJECT 
 local FLOAT_MT = { __tostring = function(t) return t.raw end }
 local function float(raw) return setmetatable({ raw = raw }, FLOAT_MT) end
 function M.is_float(v) return getmetatable(v) == FLOAT_MT end
+--- A number written as given (a non-integer, or an integer too large to
+--- be exact), never re-formatted.
+M.number_as_written = float
 
 local function escape_char(c)
   if c == '"' then return '\\"' end
@@ -248,7 +251,8 @@ function parse_value(text, i)
     j = j + (exp and #exp or 0)
     local raw = text:sub(i, j - 1)
     local after = j
-    if raw:match("^-?%d+$") and #raw <= 16 then
+    -- An integer only when exact (below 2^53); anything else is kept as written.
+    if raw:match("^-?%d+$") and #raw <= 16 and math.abs(tonumber(raw) or 0) < 2 ^ 53 then
       return { kind = "integer", value = tonumber(raw), s = i, e = after - 1 }, after
     end
     return { kind = "float", value = float(raw), s = i, e = after - 1 }, after
