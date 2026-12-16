@@ -377,13 +377,31 @@ end
 
 -- State, reason and notes of a row, from its kept instance (§5, §15.4).
 function M._row_state(row, e, sctx)
-  local kept, res
+  -- The row stands for the whole entry: its representative is an alias
+  -- that is offered, else the first kept one. Aliases shadowed on their
+  -- own are listed.
+  local kept, res, partial
   for _, inst in ipairs(e.instances) do
     local r = state().result(inst, sctx)
-    if r.applies and not r.suppressed then kept, res = inst, r break end
-    if r.applies and not res then kept, res = inst, r end
+    if r.applies and not r.suppressed then
+      if r.state == "on" and not r.shadowed_by and not res then
+        kept, res = inst, r
+      elseif r.shadowed_by then
+        partial = partial or {}
+        partial[#partial + 1] = { trigger = rawget(intake().base_of(inst), "trigger"), by = short(r.shadowed_by) }
+      end
+    end
+  end
+  if not res then
+    for _, inst in ipairs(e.instances) do
+      local r = state().result(inst, sctx)
+      if r.applies and not r.suppressed then kept, res = inst, r break end
+      if r.applies and not res then kept, res = inst, r end
+    end
+    partial = nil
   end
   if not res then return end
+  row.shadowed_aliases = partial
   local st = res.state
   if st == "on" then
     if res.replaced then st = "replaced"
