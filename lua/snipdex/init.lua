@@ -200,6 +200,63 @@ end
 --- Whether setup() ran.
 function M.active() return S.active end
 
+-- Collections held back by default (§15.3): off in a filetype they serve,
+-- or with autosnippets the gate holds, judged on layers 1 and 2 only. Each
+-- is announced once per machine (notice `new_collection_off`); the
+-- bookkeeping is snipdex's, in stdpath("state").
+local function announced_path() return vim.fn.stdpath("state") .. "/snipdex/announced.json" end
+
+function M._check_new_collections()
+  if not S.attached or intake().stood_down() then return end
+  local path = announced_path()
+  local fd = io.open(path, "rb")
+  local seen = {}
+  if fd then
+    local ok, list = pcall(vim.json.decode, fd:read("*a"))
+    fd:close()
+    for _, id in ipairs(ok and type(list) == "table" and list or {}) do seen[id] = true end
+  end
+  local defaults = vim.tbl_filter(function(r) return r.layer ~= 3 end, store().records())
+  local items = {}
+  state().with_records(defaults, function()
+    local autos = {}
+    intake().each(function(_, info)
+      if info and info.kind == "autosnippets" then autos[info.collection] = true end
+    end)
+    for _, view in ipairs(catalog().list()) do
+      if view.tier ~= "user" and not seen[view.id] then
+        local off_in, held = {}, false
+        for _, m in ipairs(require("snipdex.actions").served_pairs({ collection = view.id })) do
+          if m.ft ~= "all" then
+            local ctx = state().context({ F = { m.ft }, E = { m.ft, "all" } })
+            if state().resolve_pair(m, ctx, 2).state == "off" then
+              if not vim.tbl_contains(off_in, m.ft) then off_in[#off_in + 1] = m.ft end
+            elseif autos[view.id] and not state().gate(view.tier, view.id, ctx, m.ft) then
+              held = true
+            end
+          end
+        end
+        if #off_in > 0 or held then
+          table.sort(off_in)
+          items[#items + 1] = { id = view.id, off_in = off_in, autosnippets_held = held }
+        end
+      end
+    end
+  end)
+  if #items == 0 then return end
+  for _, it in ipairs(items) do seen[it.id] = true end
+  vim.fn.mkdir(vim.fs.dirname(path), "p")
+  local out = io.open(path, "wb")
+  if out then
+    local ids = vim.tbl_keys(seen)
+    table.sort(ids)
+    out:write(vim.json.encode(ids))
+    out:close()
+  end
+  pcall(vim.api.nvim_exec_autocmds, "User", { pattern = "SnipdexNotice", modeline = false,
+    data = { kind = "new_collection_off", items = items } })
+end
+
 --- From LuaSnip's config, before anything loads: attach the intake hook and
 --- register every collection. When the checks fail, snipdex stands down
 --- (§8.2): collections still load, and no state is applied.
@@ -236,6 +293,17 @@ function M.attach()
   S.attached = true
   store().reread()
   register_all()
+  -- Once the first loads are in, held-back collections are announced.
+  vim.schedule(function() pcall(M._check_new_collections) end)
+  intake().on_change(function()
+    if not S.new_check_scheduled then
+      S.new_check_scheduled = true
+      vim.defer_fn(function()
+        S.new_check_scheduled = false
+        pcall(M._check_new_collections)
+      end, 200)
+    end
+  end)
   if not ok then store().notice("stood_down", why or "?", { reason = why }) end
   return ok, why
 end
@@ -299,36 +367,54 @@ function M.load(collection, ft)
   end
 end
 
---- Every collection, as plain data (§14). Phase 1 fields.
+--- Every collection, as plain data (§14, §15.4): id, tier, label, loaded,
+--- has_auto, and in the context (a window by default) whether it applies,
+--- its state as actions judge it ("on", "off" or "mixed"), its reason, its
+--- three-state value ("off", "on", "on+auto") and each filetype's.
+---@param ctx? table `{ win = w }`, `{ ft = x }` or `{ F, E }`
 ---@return table[]
-function M.collections(_)
+function M.collections(ctx)
   ensure()
-  catalog().discover_all()
-  local seen = {}
-  intake().each(function(_, info)
-    if info then
-      local k = seen[info.collection] or {}
-      k.loaded = true
-      if info.kind == "autosnippets" then k.has_auto = true end
-      seen[info.collection] = k
-    end
-  end)
-  local out = {}
-  for _, c in ipairs(catalog().list()) do
-    local formats = {} ---@type string[]
-    for fmt in pairs(c.roots) do formats[#formats + 1] = fmt end
-    table.sort(formats)
-    if c.runtime then formats[#formats + 1] = "runtime" end
-    local files = {}
-    for rel, f in pairs(c.files) do files[#files + 1] = { file = rel, format = f.format, fts = f.fts } end
-    table.sort(files, function(a, b) return a.file < b.file end)
-    local k = seen[c.id] or {}
-    out[#out + 1] = { id = c.id, tier = c.tier, label = c.label, plugin = c.plugin, default = c.default,
-      provenance = c.provenance, formats = formats, files = files, unnamed = c.unnamed,
-      loaded = k.loaded or false, has_auto = k.has_auto or false,
-      unknown_languages = catalog().unknown_languages(c.id) }
-  end
-  return out
+  return require("snipdex.views").collections(state().context(ctx))
+end
+
+--- Snippet files serving a filetype (§15.5): `{ path, file, collection,
+--- tier, format, access, loaded, broken? }`, yours first.
+---@param ft string
+---@return table[]
+function M.files(ft)
+  ensure()
+  local root = S.opts and S.opts.user_root
+  if root == nil then root = vim.fn.stdpath("config") .. "/LuaSnip" end
+  return require("snipdex.views").files(ft, root)
+end
+
+--- Your root's directory, or false (§6.4).
+function M.user_root()
+  ensure()
+  local root = S.opts and S.opts.user_root
+  if root == nil then root = vim.fn.stdpath("config") .. "/LuaSnip" end
+  return root
+end
+
+--- Policy records by status (§9.6): orphaned, pending, ambiguous; each
+--- with its line in the policy file.
+function M.records()
+  ensure()
+  return require("snipdex.views").records()
+end
+
+--- Delete one record of yours (the collections view's orphaned group).
+---@param rec table the record as `records()` returned it
+---@return table `{ saved }` or `{ refused }`
+function M.forget(rec)
+  ensure()
+  local cause = store().refusal()
+  if cause then return { saved = false, refused = cause } end
+  local r = {}
+  for _, f in ipairs(require("snipdex.policy").FIELDS) do r[f] = rec[f] end
+  local ok, err = store().write({ r }, {})
+  return ok and { saved = true } or { saved = false, refused = "write_failed", detail = { msg = err } }
 end
 
 -- JSON lines (§7.5): scanned on demand, cached by mtime and size.
@@ -362,7 +448,7 @@ end
 --- first. One row per identity; Phase 1 fields: id (identity or unnamed
 --- cause), collection, tier, fts, the applying ft, triggers, kind, source.
 ---@param ctx { win?: integer, ft?: string }
----@param filter? { collection?: string, file?: string }
+---@param filter? { collection?: string, file?: string, ft?: string } `ft`: rows of that filetype only
 ---@return table[]
 function M.snippets(ctx, filter)
   filter = filter or {}
@@ -387,20 +473,29 @@ function M.snippets(ctx, filter)
         list[#list + 1] = m
       end
       for _, k in ipairs(e.kinds) do m.kinds[k] = true end
+      m.insts = m.insts or {}
       for _, inst in ipairs(e.instances) do
         local info = intake().info(inst)
-        for _, ft in ipairs(info and info.ftlist or {}) do
-          m.fts[ft] = true
-          -- The applying filetype: the first registered filetype in E's order.
-          if order[ft] and order[ft] < m.best then m.applying, m.best = ft, order[ft] end
+        local fts = info and info.ftlist or {}
+        -- One row per (identity, filetype) when a filetype is asked for: its
+        -- instances filed under that filetype only.
+        if not filter.ft or vim.tbl_contains(fts, filter.ft) then
+          m.insts[#m.insts + 1] = inst
+          for _, ft in ipairs(fts) do
+            m.fts[ft] = true
+            -- The applying filetype: the first registered filetype in E's order.
+            if order[ft] and order[ft] < m.best then m.applying, m.best = ft, order[ft] end
+          end
         end
       end
+      if filter.ft and #m.insts > 0 then m.applying = filter.ft end
     end
   end
   local rows = {}
   for _, m in ipairs(list) do
-    if m.applying then
+    if m.applying and #m.insts > 0 then
       local id, e = m.id, m.entry
+      e = setmetatable({ instances = m.insts }, { __index = e })
       local c = catalog().get(id.collection)
       local info = intake().info(e.instances[1]) or {}
       local source
@@ -416,9 +511,13 @@ function M.snippets(ctx, filter)
       local ftl = vim.tbl_keys(m.fts)
       table.sort(ftl)
       local kinds = vim.tbl_keys(m.kinds)
+      local base = intake().base_of(m.insts[1])
+      local dscr = rawget(base, "dscr")
       local row = { id = id, collection = id.collection, tier = c and c.tier or nil, fts = ftl,
         ft = m.applying, triggers = e.triggers, kind = (#kinds == 1 and kinds[1]) or "snippets",
-        source = source, unnamed = id.unnamed }
+        source = source, unnamed = id.unnamed, name = rawget(base, "name"),
+        desc = type(dscr) == "table" and table.concat(dscr, " ") or (type(dscr) == "string" and dscr or nil),
+        snip_id = rawget(m.insts[1], "id") }
       M._row_state(row, e, sctx)
       rows[#rows + 1] = row
     end
@@ -610,7 +709,7 @@ function M.audit()
       end
     end
   end)
-  return {
+  return require("snipdex.views").audit({
     collections = M.collections(),
     unnamed = unnamed,
     runtime_credited_to_user = credited,
@@ -625,9 +724,7 @@ function M.audit()
       return ok and r or { error = tostring(r) }
     end)(),
     invalid_links = require("snipdex.copies").invalid_links(),
-    policy = { status = store().doc().status, err = store().doc().err,
-      invalid = store().doc().invalid, host_invalid = store().host_invalid() },
-  }
+  })
 end
 
 return M
