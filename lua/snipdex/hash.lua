@@ -274,7 +274,8 @@ function M.json_text(entry)
   local p = e.prefix
   e.prefix = type(p) == "table" and p or { p }
   e.body = lines_of(e.body)
-  if type(e.description) == "table" then e.description = table.concat(e.description, "\n") end
+  local d = e.description
+  if type(d) == "table" and d ~= J.NULL then e.description = table.concat(d --[[@as string[] ]], "\n") end
   if e.description == J.NULL then e.description = nil end
   return J.encode(e)
 end
