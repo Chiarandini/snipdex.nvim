@@ -11,26 +11,19 @@ local catalog = require("snipdex.catalog")
 
 local M = {}
 
-local cache = { generation = -1 }
-
 -- The entry an instance belongs to: a LuaSnip duplicate is its original's
 -- entry, and a multisnippet's children (VS Code multi-prefix, Lua `ms()`)
 -- share the object they expand to. Plain snippets are their own (`_S` sets
 -- `snip.snippet = snip`); a proxy has no raw `snippet`.
 local function group_of(base) return rawget(base, "snippet") or base end
 
-local function new_set(kind, collection, file, ft, fmt)
-  return { kind = kind, collection = collection, file = file, ft = ft, fmt = fmt,
-    groups = {}, list = {}, by_name = {}, by_trig = {} }
-end
-
-local function add_to_set(set, inst, info)
+local function add_to_set(c, inst, info)
   local g = group_of(info.base)
-  local entry = set.groups[g]
+  local entry = c.groups[g]
   if not entry then
-    entry = { group = g, insts = {}, pos = math.huge, kinds = {}, set = set }
-    set.groups[g] = entry
-    set.list[#set.list + 1] = entry
+    entry = { group = g, insts = {}, pos = math.huge, kinds = {}, set = c.set }
+    c.groups[g] = entry
+    c.list[#c.list + 1] = entry
   end
   entry.insts[#entry.insts + 1] = inst
   entry.kinds[info.kind] = true
@@ -42,7 +35,6 @@ local function add_to_set(set, inst, info)
     entry.trigger = rawget(info.base, "trigger")
     entry.line = info.line
   end
-  entry.multi = entry.multi or (rawget(info.base, "snippet") ~= nil and rawget(info.base, "snippet") ~= info.base)
 end
 
 -- Within one trigger's entries: an entry's position is defined when every
@@ -64,29 +56,30 @@ local function positions(entries)
   end
 end
 
-local function key_set(set, store_source)
-  for _, e in ipairs(set.list) do
-    local n = e.name
-    if n ~= nil then
-      local b = set.by_name[n] or {}
+local function key_set(c, store_source)
+  local set = c.set
+  for _, e in ipairs(c.list) do
+    if e.name ~= nil then
+      local b = c.by_name[e.name] or {}
       b[#b + 1] = e
-      set.by_name[n] = b
+      c.by_name[e.name] = b
     end
-    local t = e.trigger
-    if t ~= nil then
-      local b = set.by_trig[t] or {}
+    if e.trigger ~= nil then
+      local b = c.by_trig[e.trigger] or {}
       b[#b + 1] = e
-      set.by_trig[t] = b
+      c.by_trig[e.trigger] = b
     end
   end
-  for _, list in pairs(set.by_trig) do positions(list) end
+  for _, list in pairs(c.by_trig) do positions(list) end
 
-  for _, e in ipairs(set.list) do
+  for _, e in ipairs(c.list) do
     local id = { collection = set.collection }
     if set.unnamed then
       e.unnamed = set.unnamed
+    elseif set.kind == "outside" then
+      e.unnamed = "outside a declared root"
     elseif set.kind == "runtime" then
-      if e.name ~= nil and #set.by_name[e.name] == 1 then
+      if e.name ~= nil and #c.by_name[e.name] == 1 then
         id.name = e.name
         e.id = id
       else
@@ -96,7 +89,7 @@ local function key_set(set, store_source)
       e.unnamed = "no source recorded"
     else
       id.file = set.file
-      local unique = e.name ~= nil and #set.by_name[e.name] == 1
+      local unique = e.name ~= nil and #c.by_name[e.name] == 1
       if unique then
         id.name = e.name
         -- Lua records carry a hint for when the name later matches several (§7.3).
@@ -116,48 +109,33 @@ local function key_set(set, store_source)
   end
 end
 
-local function compute()
-  local sets = {}
-  local by_inst = setmetatable({}, { __mode = "k" })
+-- Computed sets, by set object; recomputed when the set changed (its
+-- `gen`) or LuaSnip's store_source setting did.
+local computed = setmetatable({}, { __mode = "k" })
+
+local function compute(set)
   local store_source = intake.store_source()
-  intake.each(function(inst, info)
-    if not info then return end
-    local list = {}
-    if info.runtime then
-      for _, ft in ipairs(info.ftlist) do
-        list[#list + 1] = { "runtime", info.collection, nil, ft }
-      end
-    elseif info.file then
-      list[1] = { "file", info.collection, info.file, info.load_ft }
-    else
-      list[1] = { "outside", info.collection, info.path, info.load_ft }
+  local c = computed[set]
+  if c and c.gen == set.gen and c.store_source == store_source then return c end
+  c = { set = set, gen = set.gen, store_source = store_source, groups = {}, list = {}, by_name = {}, by_trig = {} }
+  local keep, member = {}, {}
+  for _, inst in ipairs(set.insts) do
+    local info = intake.info(inst)
+    if info and intake.alive(inst) and not intake.is_superseded(inst) then
+      keep[#keep + 1] = inst
+      member[inst] = true
+      add_to_set(c, inst, info)
     end
-    for _, k in ipairs(list) do
-      local sk = table.concat({ k[1], k[2], k[3] or "", k[4] or "" }, "\0")
-      local set = sets[sk]
-      if not set then
-        set = new_set(k[1], k[2], k[3], k[4], info.fmt)
-        set.unnamed = info.unnamed
-        sets[sk] = set
-      end
-      add_to_set(set, inst, info)
-      local per = by_inst[inst] or {}
-      per[#per + 1] = set
-      by_inst[inst] = per
-    end
-  end)
-  for _, set in pairs(sets) do key_set(set, store_source) end
-  cache = { generation = intake.generation(), sets = sets, by_inst = by_inst }
+  end
+  set.insts, set.member = keep, member -- prune the dead
+  key_set(c, store_source)
+  computed[set] = c
+  return c
 end
+M._compute = compute
 
-local function fresh()
-  if cache.generation ~= intake.generation() then compute() end
-  return cache
-end
-
-local function entry_in(set, inst)
-  local g = group_of(intake.base_of(inst))
-  return set.groups[g]
+local function entry_in(c, inst)
+  return c.groups[group_of(intake.base_of(inst))]
 end
 
 local function public(e, set)
@@ -165,6 +143,17 @@ local function public(e, set)
   if set.kind == "outside" then return { collection = set.collection, path = set.file, unnamed = e.unnamed } end
   return { collection = set.collection, file = set.file, unnamed = e.unnamed }
 end
+
+-- The computed sets an instance belongs to.
+local function sets_of(inst)
+  local info = intake.info(inst)
+  local out = {}
+  for _, set in ipairs(info and info.sets or {}) do
+    if intake.sets()[set.key] == set then out[#out + 1] = compute(set) end
+  end
+  return out
+end
+M._sets_of = sets_of
 
 --- An instance's identity: `{ collection, file, name, hint? }`,
 --- `{ collection, file, trigger, nth }`, `{ collection, name }` (runtime),
@@ -174,38 +163,83 @@ end
 ---@param ft string?
 ---@return table?
 function M.of(inst, ft)
-  local c = fresh()
-  local sets = c.by_inst[inst]
-  if not sets then return nil end
+  local sets = sets_of(inst)
   local pick = sets[1]
+  if not pick then return nil end
   if ft then
-    for _, s in ipairs(sets) do
-      if s.ft == ft then pick = s break end
+    for _, c in ipairs(sets) do
+      if c.set.ft == ft then pick = c break end
     end
   end
   local e = entry_in(pick, inst)
-  return e and public(e, pick) or nil
+  return e and public(e, pick.set) or nil
+end
+
+--- The entry of an instance in one of its sets (internal): `{ id?, unnamed?,
+--- name, trigger, nth, line, insts, group }` and the computed set.
+function M.entry(inst, ft)
+  local sets = sets_of(inst)
+  local pick = sets[1]
+  if not pick then return nil end
+  if ft then
+    for _, c in ipairs(sets) do
+      if c.set.ft == ft then pick = c break end
+    end
+  end
+  return entry_in(pick, inst), pick
+end
+
+--- A stable key for an entry's identity: its canonical id when named, else
+--- the object its instances expand to (§10.3's repeats).
+function M.key(inst, ft)
+  local e, c = M.entry(inst, ft)
+  if not e then return nil end
+  if e.id then
+    if not e.idkey then
+      local id = e.id
+      e.idkey = table.concat({ id.collection, id.file or "", id.name or "", id.trigger or "", tostring(id.nth or "") }, "\0")
+    end
+    return e.idkey
+  end
+  return e.group
+end
+
+local function entry_data(e, set)
+  local trigs = {}
+  for _, inst in ipairs(e.insts) do
+    trigs[rawget(intake.base_of(inst), "trigger") or "?"] = true
+  end
+  local tl = vim.tbl_keys(trigs)
+  table.sort(tl)
+  local kinds = vim.tbl_keys(e.kinds)
+  table.sort(kinds)
+  return { id = public(e, set), ft = set.ft, kind = set.kind, triggers = tl, kinds = kinds, line = e.line,
+    instances = e.insts, group = e.group }
 end
 
 --- Every entry, as plain data: identity or unnamed cause, the load set's
---- filetype, triggers, kinds, line, and its live instances.
+--- filetype, triggers, kinds, line, and its live instances. `fts` limits
+--- it to sets whose filetype is among them (runtime sets by registered
+--- filetype, file sets by the filetype they were loaded for, plus any
+--- instance of theirs filed under one of `fts` by its own field).
+---@param fts? table<string, boolean>
 ---@return table[]
-function M.entries()
-  local c = fresh()
+function M.entries(fts)
   local out = {}
-  for _, set in pairs(c.sets) do
-    for _, e in ipairs(set.list) do
-      local trigs = {}
-      for _, inst in ipairs(e.insts) do
-        local b = intake.base_of(inst)
-        trigs[rawget(b, "trigger") or "?"] = true
+  for _, set in pairs(intake.sets()) do
+    local want = not fts or fts[set.ft]
+    if not want and set.kind ~= "runtime" then
+      for _, inst in ipairs(set.insts) do
+        local info = intake.info(inst)
+        for _, ft in ipairs(info and info.ftlist or {}) do
+          if fts[ft] then want = true break end
+        end
+        if want then break end
       end
-      local tl = vim.tbl_keys(trigs)
-      table.sort(tl)
-      local kinds = vim.tbl_keys(e.kinds)
-      table.sort(kinds)
-      out[#out + 1] = { id = public(e, set), ft = set.ft, kind = set.kind, triggers = tl,
-        kinds = kinds, line = e.line, instances = e.insts, group = e.group }
+    end
+    if want then
+      local c = compute(set)
+      for _, e in ipairs(c.list) do out[#out + 1] = entry_data(e, set) end
     end
   end
   return out
@@ -218,11 +252,11 @@ local function set_matches(set, rec)
   return set.kind == "runtime"
 end
 
--- A record's entry within one load set, by the record's own key form
+-- A record's entry within one computed set, by the record's own key form
 -- (§7.3): the entry, or nil and whether it was ambiguous.
-local function pick_in(set, rec)
+local function pick_in(c, rec)
   if rec.name ~= nil then
-    local cands = set.by_name[rec.name] or {}
+    local cands = c.by_name[rec.name] or {}
     if #cands == 1 then return cands[1] end
     if #cands == 0 then return nil, false end
     -- Several: only a Lua record's hint may choose, and only exactly one.
@@ -239,7 +273,7 @@ local function pick_in(set, rec)
     return nil, true
   end
   if rec.trigger ~= nil and rec.nth ~= nil then
-    local list = set.by_trig[rec.trigger] or {}
+    local list = c.by_trig[rec.trigger] or {}
     for _, e in ipairs(list) do
       if e.nth == rec.nth then return e end
     end
@@ -252,7 +286,6 @@ end
 ---@param rec table `{ collection, file, name, hint? }` | `{ collection, file, trigger, nth }` | `{ collection, name }`
 ---@return { status: "resolved"|"ambiguous"|"orphaned"|"pending"|"unloaded", why: string?, entries: table[]? }
 function M.resolve(rec)
-  local c = fresh()
   local col = catalog.get(rec.collection)
   if not col then
     -- Pending while the collection may still appear (§9.6).
@@ -272,12 +305,15 @@ function M.resolve(rec)
   end
 
   local matched, ambiguous, seen = {}, false, false
-  for _, set in pairs(c.sets) do
+  for _, set in pairs(intake.sets()) do
     if set_matches(set, rec) then
-      seen = true
-      local e, amb = pick_in(set, rec)
-      if e then matched[#matched + 1] = e end
-      ambiguous = ambiguous or amb == true
+      local c = compute(set)
+      if #c.list > 0 then
+        seen = true
+        local e, amb = pick_in(c, rec)
+        if e then matched[#matched + 1] = entry_data(e, set) end
+        ambiguous = ambiguous or amb == true
+      end
     end
   end
   if #matched > 0 then return { status = "resolved", entries = matched } end
@@ -296,16 +332,13 @@ end
 ---@param inst table
 ---@return boolean
 function M.selects(rec, inst)
-  local c = fresh()
-  for _, set in ipairs(c.by_inst[inst] or {}) do
-    if set_matches(set, rec) then
-      local e = entry_in(set, inst)
-      if e and pick_in(set, rec) == e then return true end
+  for _, c in ipairs(sets_of(inst)) do
+    if set_matches(c.set, rec) then
+      local e = entry_in(c, inst)
+      if e and pick_in(c, rec) == e then return true end
     end
   end
   return false
 end
-
-function M._invalidate() cache = { generation = -1 } end
 
 return M

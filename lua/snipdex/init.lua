@@ -243,7 +243,9 @@ function M.snippets(ctx, filter)
   -- One identity may be several entries (a file loaded for `all` and for
   -- markdown): merge them, then keep those applying in E.
   local merged, list = {}, {}
-  for _, e in ipairs(identity().entries()) do
+  local Eset = {}
+  for _, ft in ipairs(E) do Eset[ft] = true end
+  for _, e in ipairs(identity().entries(Eset)) do
     local id = e.id
     if (not filter.collection or id.collection == filter.collection) and (not filter.file or id.file == filter.file) then
       local key = id.unnamed and ("\0" .. tostring(e.group)) or canon(id)

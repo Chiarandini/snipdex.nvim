@@ -25,6 +25,8 @@ local S = {
   superseded = setmetatable({}, { __mode = "k" }),
   by_key = {},  -- comparable add key -> { raw, insts }
   keyless = {}, -- collection id -> { list, set }
+  sets = {},    -- load-set key -> set (§7.2): what identity keys together
+  set_gen = 0,
   seq = 0,
   generation = 0,
   load_errors = {}, -- path -> message, once each
@@ -240,6 +242,36 @@ local function pass1(snippets, opts)
   return add, pass
 end
 
+-- The load sets an instance belongs to (§7.2): its file as loaded for one
+-- filetype, or its runtime collection under each registered filetype.
+local function touch(set)
+  S.set_gen = S.set_gen + 1
+  set.gen = S.set_gen
+end
+
+local function join_set(inst, info, kind, collection, file, ft)
+  local key = table.concat({ kind, collection, file or "", ft or "" }, "\0")
+  local set = S.sets[key]
+  if not set then
+    set = { key = key, kind = kind, collection = collection, file = file, ft = ft, fmt = info.fmt,
+      unnamed = info.unnamed, insts = {}, member = {}, gen = 0 }
+    S.sets[key] = set
+  end
+  set.unnamed = info.unnamed
+  if not set.member[inst] then
+    set.member[inst] = true
+    set.insts[#set.insts + 1] = inst
+  end
+  touch(set)
+  -- Sets dropped by ls.cleanup() leave the instance's list.
+  local keep = {}
+  for _, s in ipairs(info.sets or {}) do
+    if S.sets[s.key] == s and s ~= set then keep[#keep + 1] = s end
+  end
+  keep[#keep + 1] = set
+  info.sets = keep
+end
+
 local function pass2(add, opts)
   local nk = add.key and norm_key(add.key)
   local rec
@@ -249,6 +281,8 @@ local function pass2(add, opts)
       -- Replaced. Under another spelling LuaSnip keeps the old ones live.
       for _, inst in ipairs(prev.insts) do
         if prev.raw ~= add.key and alive(inst) then S.superseded[inst] = true end
+        local pinfo = S.info[inst]
+        for _, set in ipairs(pinfo and pinfo.sets or {}) do touch(set) end
       end
     end
     rec = { raw = add.key, insts = {}, set = {} }
@@ -292,6 +326,13 @@ local function pass2(add, opts)
       if not bucket.set[inst] then
         bucket.set[inst] = true
         bucket.insts[#bucket.insts + 1] = inst
+      end
+      if info.runtime then
+        join_set(inst, info, "runtime", a.collection, nil, rft)
+      elseif info.file then
+        join_set(inst, info, "file", a.collection, info.file, info.load_ft)
+      else
+        join_set(inst, info, "outside", a.collection, info.path, info.load_ft)
       end
       if M.on_alive then M.on_alive(inst, e.o, info) end
     end
@@ -419,7 +460,19 @@ function M.on_change(fn) S.listeners[#S.listeners + 1] = fn end
 --- `User LuasnipCleanup` (§8.4): forget key and collection bookkeeping,
 --- keep `originals`.
 function M.cleanup()
-  S.by_key, S.keyless = {}, {}
+  S.by_key, S.keyless, S.sets = {}, {}, {}
+  S.generation = S.generation + 1
+end
+
+--- Every load set: `{ key, kind, collection, file, ft, fmt, unnamed, insts, gen }`.
+--- `insts` may hold dead or superseded instances; identity filters them.
+---@return table<string, table>
+function M.sets() return S.sets end
+
+--- Mark the sets of an instance changed (it died outside an add).
+function M.touch_instance(inst)
+  local info = S.info[inst]
+  for _, set in ipairs(info and info.sets or {}) do touch(set) end
   S.generation = S.generation + 1
 end
 
