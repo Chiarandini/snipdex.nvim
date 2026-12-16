@@ -28,7 +28,11 @@ local state = {
   notes = {},       -- health lines
   opts = { curated = {}, tiers = {} },
   discovered_all = false,
+  version = 0,      -- bumped when collections or tiers change
 }
+
+--- A number that changes whenever a collection is added or tiers change.
+function M.version() return state.version end
 
 local function note(s) state.notes[#state.notes + 1] = s end
 
@@ -52,6 +56,8 @@ end
 function M.configure(opts)
   state.opts.curated = opts.curated or {}
   state.opts.tiers = opts.tiers or {}
+  for id, c in pairs(state.collections) do c.tier = tier_of(id) end
+  state.version = state.version + 1
 end
 
 local function matches_pattern(id, pat)
@@ -169,6 +175,7 @@ local function add_collection(c)
   end
   c.tier = tier_of(c.id)
   state.collections[c.id] = c
+  state.version = state.version + 1
   for fmt, root in pairs(c.roots) do paths.add_root(root) end
   return c
 end
@@ -435,6 +442,7 @@ function M._reset()
   state.collections, state.plugins, state.labels, state.notes = {}, {}, {}, {}
   state.opts = { curated = {}, tiers = {} }
   state.discovered_all = false
+  state.version = state.version + 1
   memo = {}
 end
 

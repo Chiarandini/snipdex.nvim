@@ -327,13 +327,16 @@ function M.resolve(rec)
 end
 
 --- Whether an entry record selects this instance, judged in the
---- instance's own load set(s).
+--- instance's own load set(s). A runtime instance is judged in its set for
+--- `ft` (its applying filetype) when given: its name may repeat in one
+--- filetype and not another (§7.2).
 ---@param rec table
 ---@param inst table
+---@param ft string?
 ---@return boolean
-function M.selects(rec, inst)
+function M.selects(rec, inst, ft)
   for _, c in ipairs(sets_of(inst)) do
-    if set_matches(c.set, rec) then
+    if set_matches(c.set, rec) and (not ft or c.set.kind ~= "runtime" or c.set.ft == ft) then
       local e = entry_in(c, inst)
       if e and pick_in(c, rec) == e then return true end
     end

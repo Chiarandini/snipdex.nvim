@@ -2,8 +2,9 @@
 --- one place to say which you want.
 ---
 --- Under construction. The design is NoetherVim's docs/design/snippets.md;
---- the public API (§14 there) arrives phase by phase. Phase 1: setup,
---- attach, active, claims, add_user_root, load, collections, snippets.
+--- the public API (§14 there) arrives phase by phase. Phases 1-2: setup,
+--- attach, active, claims, add_user_root, load, collections, snippets, set,
+--- visible_id, is_pattern, audit.
 local M = {}
 
 M.version = "0.0.0"
@@ -27,6 +28,8 @@ local S = {
 local function catalog() return require("snipdex.catalog") end
 local function intake() return require("snipdex.intake") end
 local function identity() return require("snipdex.identity") end
+local function store() return require("snipdex.store") end
+local function state() return require("snipdex.state") end
 
 -- What setup() defers until first needed (§6.5): the host config's tiers,
 -- and your config root.
@@ -40,9 +43,29 @@ local function ensure()
     if ok and type(r) == "table" then host = r end
   end
   catalog().configure({ curated = opts.curated, tiers = host.tiers })
+  local path = opts.policy_file
+  if path == nil then path = vim.fn.stdpath("config") .. "/snippet-policy.json" end
+  store().configure({ path = path, host_defaults = opts.host_defaults, host_config = host })
   local root = opts.user_root
   if root == nil then root = vim.fn.stdpath("config") .. "/LuaSnip" end
   if root then catalog().add_user_root(root, false) end
+end
+
+-- A collection off as a whole (§8.3): every catalog (file, filetype) pair
+-- resolves off at collection level or broader, defaults included, and no
+-- more specific record turns something in it on.
+local function off_as_whole(c)
+  if intake().stood_down() then return false end
+  local pairs_ = require("snipdex.actions").served_pairs({ collection = c.id })
+  if #pairs_ == 0 then return false end
+  for _, m in ipairs(pairs_) do
+    local ctx = state().context({ F = { m.ft }, E = { m.ft } })
+    if state().resolve_pair(m, ctx, 2).state == "on" then return false end
+  end
+  for _, r in ipairs(store().records()) do
+    if r.collection == c.id and r.level >= 3 and r.state == "on" then return false end
+  end
+  return true
 end
 
 -- Register one collection with LuaSnip's loader for each of its formats
@@ -50,6 +73,12 @@ end
 -- running instance; plugin roots load as LuaSnip's lazy loaders do. `paths`
 -- is never nil: a nil `paths` scans the whole runtimepath.
 local function register(c)
+  if off_as_whole(c) then
+    S.held_back = S.held_back or {}
+    S.held_back[c.id] = true
+    return
+  end
+  if S.held_back then S.held_back[c.id] = nil end
   for fmt, root in pairs(c.roots) do
     local key = c.id .. "\0" .. fmt
     if not S.registered[key] then
@@ -95,6 +124,21 @@ function M.setup(opts)
       end)
     end,
   })
+  -- Another instance may have changed the policy file (§9.3).
+  vim.api.nvim_create_autocmd("FocusGained", {
+    group = group,
+    callback = function()
+      if S.ensured then M.reread() end
+    end,
+  })
+end
+
+--- Read the policy file again (on focus, when the picker opens), and load
+--- any collection a change switched on.
+function M.reread()
+  ensure()
+  store().reread()
+  if S.attached then register_all() end
 end
 
 --- Whether setup() ran.
@@ -108,9 +152,12 @@ function M.attach()
   if not S.active then M.setup({}) end
   ensure()
   catalog().discover_all()
+  state().attach()
   local ok, why = intake().attach()
   S.attached = true
+  store().reread()
   register_all()
+  if not ok then store().notice("stood_down", why or "?", { reason = why }) end
   return ok, why
 end
 
@@ -238,6 +285,7 @@ function M.snippets(ctx, filter)
   filter = filter or {}
   local _, E = context_fts(ctx)
   for _, ft in ipairs(E) do M.load(nil, ft) end
+  local sctx = state().context(ctx)
   local order = {}
   for i, ft in ipairs(E) do order[ft] = i end
   -- One identity may be several entries (a file loaded for `all` and for
@@ -285,9 +333,11 @@ function M.snippets(ctx, filter)
       local ftl = vim.tbl_keys(m.fts)
       table.sort(ftl)
       local kinds = vim.tbl_keys(m.kinds)
-      rows[#rows + 1] = { id = id, collection = id.collection, tier = c and c.tier or nil, fts = ftl,
+      local row = { id = id, collection = id.collection, tier = c and c.tier or nil, fts = ftl,
         ft = m.applying, triggers = e.triggers, kind = (#kinds == 1 and kinds[1]) or "snippets",
         source = source, unnamed = id.unnamed }
+      M._row_state(row, e, sctx)
+      rows[#rows + 1] = row
     end
   end
   table.sort(rows, function(a, b)
@@ -295,6 +345,87 @@ function M.snippets(ctx, filter)
     return canon(a.id) < canon(b.id)
   end)
   return rows
+end
+
+local function plain_record(r)
+  if not r then return nil end
+  local out = {}
+  for _, f in ipairs(require("snipdex.policy").FIELDS) do out[f] = r[f] end
+  out.layer = r.layer
+  return out
+end
+
+-- The reason column (§5): who decided, at what level, for which filetype.
+local function reason_of(res, kind)
+  if res.held then return "held" end
+  local w = res.w
+  if not w then return nil end
+  local who
+  if w.layer == 3 then
+    who = ({ "coll", "coll", "file", "you" })[w.level]
+  else
+    who = "default"
+  end
+  return w.ft and (who .. "\194\183" .. w.ft) or who
+end
+
+local function short(inst)
+  local id = identity().of(inst)
+  local b = intake().base_of(inst)
+  return { id = id, trigger = rawget(b, "trigger"), collection = id and id.collection }
+end
+
+-- State, reason and notes of a row, from its kept instance (§5, §15.4).
+function M._row_state(row, e, sctx)
+  local kept, res
+  for _, inst in ipairs(e.instances) do
+    local r = state().result(inst, sctx)
+    if r.applies and not r.suppressed then kept, res = inst, r break end
+    if r.applies and not res then kept, res = inst, r end
+  end
+  if not res then return end
+  local st = res.state
+  if st == "on" then
+    if res.replaced then st = "replaced"
+    elseif res.shadowed_by then st = "shadowed"
+    elseif rawget(kept, "hidden") == true then st = "hidden" end
+  end
+  row.state = st
+  row.reason = row.unnamed and "unnamed" or reason_of(res)
+  row.winner = plain_record(res.held and res.gate_w or res.w)
+  row.held = res.held or nil
+  if res.shadowed_by then row.shadowed_by = short(res.shadowed_by) end
+  if res.may_lose_to then row.may_lose_to = short(res.may_lose_to) end
+  row.pattern = not state().literal(intake().base_of(kept)) or nil
+end
+
+--- Switch selectors on or off (§9.3). Each item is `{ selector, ctx }`,
+--- the context `{ win = w }`, `{ ft = x }` or `{ F, E }`; the file is
+--- written once. Collections a change switches on start loading.
+---@param items table[]
+---@param want "on"|"off"
+---@return table
+function M.set(items, want)
+  ensure()
+  local res = require("snipdex.actions").set(items, want)
+  if S.attached then register_all() end
+  return res
+end
+
+--- Whether a LuaSnip snippet id is offered in a window: the host's
+--- completion item filter (§11.1, G17).
+---@param id integer
+---@param win integer?
+---@return boolean
+function M.visible_id(id, win) return state().visible_id(id, win) end
+
+--- Whether a snippet's trigger is a pattern, not literal text (E23).
+---@param id integer
+---@return boolean
+function M.is_pattern(id)
+  local ok, inst = pcall(require("luasnip").get_id_snippet, id)
+  if not ok or not inst then return false end
+  return not state().literal(intake().base_of(inst))
 end
 
 --- What health reports (§14). Phase 1 fields.
@@ -310,7 +441,10 @@ function M.audit()
     load_errors = intake().load_errors(),
     notes = catalog().notes(),
     checks = { store_source = intake().store_source(), hook = S.attached and not intake().stood_down(),
-      guard = intake().guard(), stood_down = intake().stood_down() },
+      guard = intake().guard(), stood_down = intake().stood_down(), wrapper_errors = state().errors() },
+    held_back = vim.tbl_keys(S.held_back or {}),
+    policy = { status = store().doc().status, err = store().doc().err,
+      invalid = store().doc().invalid, host_invalid = store().host_invalid() },
   }
 end
 

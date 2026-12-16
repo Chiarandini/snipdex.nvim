@@ -1,0 +1,30 @@
+-- First pass over state and the wrappers (design §9.2, §11.1).
+local H = require("helpers")
+local T = _G.SNIPDEX_TEST
+H.skip_unless(T.blink, "blink.cmp not installed")
+local L = require("l2")
+local snipdex = L.start()
+
+L.buf("markdown")
+H.ok("fxh is offered", L.offered("fx", "fxh"))
+H.eq("fxh expands", L.tab("fxh"), "# ")
+local before = L.policy()
+H.eq("no policy file yet", before, nil)
+
+local row = L.row("fxh")
+H.eq("a row with no record is on, no reason", { row.state, row.reason }, { "on", nil })
+local r = L.set(row.id, "off")
+H.ok("saved", r.saved, vim.inspect(r))
+H.eq("one record written, without ft", r.results[1].written,
+  { { collection = "fx-vscode", file = "snippets/markdown.json", name = "Heading", state = "off" } })
+H.ok("gone from the next menu, no refresh", not L.offered("fx", "fxh"))
+H.eq("Tab does not expand", L.tab("fxh"), "fxh")
+H.eq("the row reads off, yours", { L.row("fxh").state, L.row("fxh").reason }, { "off", "you" })
+print(L.policy())
+local r2 = L.set(row.id, "on")
+H.ok("on again: offered", L.offered("fx", "fxh"), vim.inspect(L.menu("fx")))
+H.eq("on again: Tab", L.tab("fxh"), "# ")
+H.eq("on again: row", L.row("fxh").state, "on")
+H.eq("round trip: the record removed, nothing written", { #r2.results[1].removed, #r2.results[1].written }, { 1, 0 })
+print(L.policy())
+H.done()
