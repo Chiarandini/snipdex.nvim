@@ -22,8 +22,16 @@ function M.real(p)
   return r
 end
 
+-- comparable()'s answers, until the roots change. It is asked for the
+-- same few hundred paths many times over (every collection root, on every
+-- locate), and each answer walks every root.
+local comparable_cache = {}
+
 --- Forget cached real paths (a root created late, a plugin removed).
-function M.forget() real_cache = {} end
+function M.forget()
+  real_cache = {}
+  comparable_cache = {}
+end
 
 --- Known roots: as-given and real spellings, longest first.
 local roots = {}
@@ -34,10 +42,17 @@ function M.add_root(given)
   given = vim.fs.normalize(given)
   local real = M.real(given)
   for _, r in ipairs(roots) do
-    if r.given == given then r.real = real or r.real; return end
+    if r.given == given then
+      if real and r.real ~= real then
+        r.real = real
+        comparable_cache = {}
+      end
+      return
+    end
   end
   roots[#roots + 1] = { given = given, real = real }
   table.sort(roots, function(a, b) return #a.given > #b.given end)
+  comparable_cache = {}
 end
 
 --- Resolve roots that did not exist when added and now do (§7.1). True
@@ -55,6 +70,7 @@ function M.refresh_missing()
       end
     end
   end
+  if changed then comparable_cache = {} end
   return changed
 end
 
@@ -94,6 +110,9 @@ end
 ---@return string comparable
 ---@return string? root the root's real path (or as-given, if it has none yet)
 function M.comparable(p)
+  local hit = comparable_cache[p]
+  if hit then return hit[1], hit[2] end
+  local given = p
   p = vim.fs.normalize(p)
   local root
   for _ = 1, 8 do
@@ -102,6 +121,7 @@ function M.comparable(p)
     if q == p then break end
     p = q
   end
+  comparable_cache[given] = { p, root }
   return p, root
 end
 
