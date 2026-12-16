@@ -201,7 +201,9 @@ function M.run(inputs, load)
     end
   end
   for _, opt in ipairs({ "conventions", "acronyms" }) do
-    local v = type(inputs.tex) == "table" and inputs.tex[opt]
+    -- No options given means nothing to convert, not `false`.
+    local v
+    if type(inputs.tex) == "table" then v = inputs.tex[opt] end
     if v ~= nil then
       local h = M.hash({ input = "noethervim-tex", option = opt, value = v })
       if migrated[h] then

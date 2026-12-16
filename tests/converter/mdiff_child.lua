@@ -36,7 +36,13 @@ intake.each(function(inst, info)
   end
 end)
 table.sort(off)
-io.stdout:write(vim.json.encode({ off = off, newly = vim.tbl_keys(newly), report = {
+local listed = {}
+for _, class in ipairs({ "unresolved", "ambiguous", "unreliable", "unnamed" }) do
+  for _, item in ipairs(report[class] or {}) do
+    listed[#listed + 1] = { class = class, trigger = item.old.trigger, file = vim.fs.basename(item.old.file or "") }
+  end
+end
+io.stdout:write(vim.json.encode({ off = off, newly = vim.tbl_keys(newly), listed = listed, report = {
   converted = #report.converted, unresolved = #report.unresolved, ambiguous = #report.ambiguous,
   unreliable = #report.unreliable, unnamed = #report.unnamed, pending = #report.pending,
   refused = report.refused, renamed = report.toggles_renamed or false } }))

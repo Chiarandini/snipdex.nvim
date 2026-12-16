@@ -22,6 +22,8 @@ local scenarios = {
   { "config: an old line-based record", { { ft = "markdown", owner = "fx-lua", file = L, trigger = "fxiff", line = maths_line } }, {} },
   { "config: a whole file", { { ft = "markdown", owner = "fx-lua", file = "luasnippets/markdown/more.lua" } }, {} },
   { "config: no ft covers every filetype the file serves", { { owner = "fx-vscode", file = "snippets/global.json", trigger = "fxdate" } }, {} },
+  { "config: a trigger now unnamed", { { ft = "markdown", owner = "fx-lua", file = "luasnippets/markdown/more.lua", trigger = "fxsame" } }, {}, false, "unnamed" },
+  { "config: nth on a JSON file", { { ft = "markdown", owner = "fx-vscode", file = V, trigger = "fxdup", nth = 1 } }, {}, false, "unreliable" },
   { "toggle: off", {}, { { ft = "markdown", owner = "fx-vscode", file = V, trigger = "fxh", state = "off" } } },
   { "toggle: on beats config off", { { ft = "markdown", owner = "fx-lua", file = L, trigger = "fxlow" } },
     { { ft = "markdown", owner = "fx-lua", file = L, trigger = "fxlow", state = "on" } } },
@@ -58,12 +60,19 @@ for _, sc in ipairs(scenarios) do
     table.sort(before)
     local newly = {}
     for _, l in ipairs(out.newly) do newly[l] = true end
-    -- after minus the newly reached class equals before (nothing is listed
-    -- in these scenarios: every record resolves).
+    -- after, minus the newly reached class, equals before minus exactly the
+    -- snippets the report's listed records name (by class).
     local after = vim.tbl_filter(function(l) return not newly[l] end, out.off)
-    H.eq("M-DIFF " .. name, after, before)
-    local listed = out.report.unresolved + out.report.ambiguous + out.report.unreliable + out.report.unnamed
-    H.eq("M-DIFF " .. name .. ": nothing listed, nothing refused", { listed, out.report.refused }, { 0, nil })
+    local named_by_listed = function(l)
+      for _, x in ipairs(out.listed) do
+        if l:find("^" .. vim.pesc(x.trigger or "") .. " ") and l:find("(" .. x.file .. ")", 1, true) then return true end
+      end
+    end
+    local expected = vim.tbl_filter(function(l) return not named_by_listed(l) end, before)
+    H.eq("M-DIFF " .. name, after, expected)
+    local classes = vim.tbl_map(function(x) return x.class end, out.listed)
+    H.eq("M-DIFF " .. name .. ": listed", classes, sc[5] and { sc[5] } or {})
+    H.eq("M-DIFF " .. name .. ": not refused", out.report.refused, nil)
     if #out.newly > 0 then H.note("%s: newly reached %s", name, table.concat(out.newly, "; ")) end
   end
 end

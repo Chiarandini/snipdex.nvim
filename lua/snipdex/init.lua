@@ -535,6 +535,10 @@ end
 ---@return table report
 function M.migrate(inputs)
   ensure()
+  -- Plugins installed since start are discovered and registered first, so
+  -- their records can resolve (a record pending before converts now).
+  catalog().discover_all()
+  if S.attached then register_all() end
   local report = require("snipdex.migrate").run(inputs or {}, function(ft) M.load(nil, ft) end)
   if S.attached then register_all() end
   if report.written then

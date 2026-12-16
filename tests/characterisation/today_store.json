@@ -5,6 +5,8 @@
   "config: an old line-based record": ["fxiff fxiff maths config (markdown.lua)"],
   "config: a whole file": ["fxmore fxmore config (more.lua)","fxsame fxsame config (more.lua)","fxsame fxsame config (more.lua)"],
   "config: no ft covers every filetype the file serves": ["fxdate Date config (global.json)","fxdate Date config (global.json)","fxdate Date config (global.json)"],
+  "config: a trigger now unnamed": ["fxsame fxsame config (more.lua)","fxsame fxsame config (more.lua)"],
+  "config: nth on a JSON file": ["fxdup Dup A config (markdown.json)"],
   "toggle: off": ["fxh Heading toggle (markdown.json)"],
   "toggle: on beats config off": [],
   "toggle: a whole file, one snippet back on": ["b Greedy b toggle (markdown.json)","fx-> Auto arrow toggle (markdown.json)","fxbrackets Brackets toggle (markdown.json)","fxdup Dup A toggle (markdown.json)","fxdup Dup B toggle (markdown.json)","fxendbracket Ends in bracket toggle (markdown.json)","fxmore fxmore toggle (more.lua)","fxsame fxsame toggle (more.lua)","fxsame fxsame toggle (more.lua)","fxvars Vars toggle (markdown.json)","fxwslead Leading newline toggle (markdown.json)","fxwstrail Trailing empty line toggle (markdown.json)"],

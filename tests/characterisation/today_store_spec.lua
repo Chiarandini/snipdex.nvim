@@ -55,6 +55,8 @@ local scenarios = {
   { "config: an old line-based record", { { ft = "markdown", owner = "fx-lua", file = "luasnippets/markdown.lua", trigger = "fxiff", line = maths_line } }, {} },
   { "config: a whole file", { { ft = "markdown", owner = "fx-lua", file = "luasnippets/markdown/more.lua" } }, {} },
   { "config: no ft covers every filetype the file serves", { { owner = "fx-vscode", file = "snippets/global.json", trigger = "fxdate" } }, {} },
+  { "config: a trigger now unnamed", { { ft = "markdown", owner = "fx-lua", file = "luasnippets/markdown/more.lua", trigger = "fxsame" } }, {} },
+  { "config: nth on a JSON file", { { ft = "markdown", owner = "fx-vscode", file = "snippets/markdown.json", trigger = "fxdup", nth = 1 } }, {} },
   { "toggle: off", {}, { { ft = "markdown", owner = "fx-vscode", file = "snippets/markdown.json", trigger = "fxh", state = "off" } } },
   { "toggle: on beats config off", { { ft = "markdown", owner = "fx-lua", file = "luasnippets/markdown.lua", trigger = "fxlow" } },
     { { ft = "markdown", owner = "fx-lua", file = "luasnippets/markdown.lua", trigger = "fxlow", state = "on" } } },
