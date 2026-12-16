@@ -15,4 +15,8 @@ local reported = {}
 for _, c in ipairs(snipdex.audit().collisions or {}) do reported[c.trigger] = #c.ids end
 H.eq("two unconditional entries of one JSON file are reported", reported.fxdup, 2)
 H.eq("conditional siblings are not", reported.fxiff, nil)
+local order = vim.tbl_map(function(c) return c.ft .. " " .. c.trigger end, snipdex.audit().collisions or {})
+local sorted = vim.deepcopy(order)
+table.sort(sorted)
+H.eq("in a stable order: filetype, then trigger", order, sorted)
 H.done()

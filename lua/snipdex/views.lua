@@ -236,6 +236,14 @@ local function collisions()
       end
     end
   end
+  -- A stable order for health, whatever order pairs() went in.
+  local function by_key(a, b)
+    if a.ft ~= b.ft then return a.ft < b.ft end
+    if a.trigger ~= b.trigger then return a.trigger < b.trigger end
+    return tostring(a.tier or (a.to and a.to.collection) or "") < tostring(b.tier or (b.to and b.to.collection) or "")
+  end
+  table.sort(undetermined, by_key)
+  table.sort(may_lose, by_key)
   return undetermined, may_lose
 end
 
