@@ -86,6 +86,9 @@ for _, it in ipairs(L.last_items) do
 end
 H.ok("S57: visible_id drops it, so it cannot be accepted", not vim.tbl_contains(filtered, "fxh")
   and vim.tbl_contains(filtered, "fxdate"))
+local ids = vim.tbl_map(function(it) return it.data.snip_id end, L.last_items)
+H.eq("visible_ids answers as visible_id does, item for item", snipdex.visible_ids(ids, 0),
+  vim.tbl_map(function(id) return snipdex.visible_id(id, 0) end, ids))
 
 -- S47: a leftover registration of fx-vscode in your config.
 require("luasnip.loaders.from_vscode").lazy_load({ paths = { fx .. "/fx-vscode" } })

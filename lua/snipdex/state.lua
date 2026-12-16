@@ -435,6 +435,26 @@ function M.visible_id(id, win)
   return guarded(function(i) return M.visible(i, M.context({ win = win })) end, inst)
 end
 
+--- visible_id for many ids, judged in one context: the menu asks for all
+--- its items at once, and the context costs more than the judgement.
+---@param ids integer[]
+---@param win integer?
+---@return boolean[]
+function M.visible_ids(ids, win)
+  local ls = require("luasnip")
+  local ctx = M.context({ win = win })
+  local out = {}
+  for i, id in ipairs(ids) do
+    local ok, inst = pcall(ls.get_id_snippet, id)
+    if not ok or not inst then
+      out[i] = true
+    else
+      out[i] = guarded(function(x) return M.visible(x, ctx) end, inst)
+    end
+  end
+  return out
+end
+
 function M.errors() return S.errors end
 
 return M

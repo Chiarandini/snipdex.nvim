@@ -723,6 +723,13 @@ function M.acknowledge(copy_id) return require("snipdex.copies").acknowledge(cop
 ---@return boolean
 function M.visible_id(id, win) return state().visible_id(id, win) end
 
+--- `visible_id` for a list of ids, judged in one context (§11.1): what a
+--- completion menu filter should call with all its items.
+---@param ids integer[]
+---@param win integer?
+---@return boolean[]
+function M.visible_ids(ids, win) return state().visible_ids(ids, win) end
+
 --- Whether a snippet's trigger is a pattern, not literal text (E23).
 ---@param id integer
 ---@return boolean
