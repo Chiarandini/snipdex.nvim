@@ -232,7 +232,7 @@ function M.entries(fts)
       for _, inst in ipairs(set.insts) do
         local info = intake.info(inst)
         for _, ft in ipairs(info and info.ftlist or {}) do
-          if fts[ft] then want = true break end
+          if fts and fts[ft] then want = true break end
         end
         if want then break end
       end

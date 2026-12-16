@@ -52,6 +52,8 @@ local function read_json(p)
   return data, err
 end
 
+local tier_of -- defined below
+
 --- Configure from setup(): `curated` patterns, `tiers` promotions, roots.
 function M.configure(opts)
   state.opts.curated = opts.curated or {}
@@ -66,7 +68,7 @@ local function matches_pattern(id, pat)
   return plugin ~= nil and vim.startswith(id, plugin .. "/")
 end
 
-local function tier_of(id)
+function tier_of(id)
   if id == "@user" or vim.startswith(id, "@user/") then return "user" end
   local promoted = state.opts.tiers[id]
   if promoted == "curated" then return "curated" end

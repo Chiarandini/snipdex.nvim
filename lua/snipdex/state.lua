@@ -53,13 +53,15 @@ local function build(records)
   return idx
 end
 
+---@return table
 local function index()
   if S.override then return S.override end
   local gen = store.generation()
   if S.idx and S.idx_gen == gen then return S.idx end
-  S.idx, S.idx_gen = build(store.records()), gen
+  local idx = build(store.records())
+  S.idx, S.idx_gen = idx, gen
   S.contexts = {}
-  return S.idx
+  return idx
 end
 M._index = index
 
@@ -270,9 +272,9 @@ local function evaluate(ctx)
     if not k then
       kept[key] = inst
     else
-      local kr, kinfo, info = res[k], intake.info(k), intake.info(inst)
+      local kr, kinfo, info = res[k], intake.info(k) or {}, intake.info(inst) or {}
       local better = ctx.Eorder[r.ft] < ctx.Eorder[kr.ft]
-        or (ctx.Eorder[r.ft] == ctx.Eorder[kr.ft] and info.seq > kinfo.seq)
+        or (ctx.Eorder[r.ft] == ctx.Eorder[kr.ft] and (info.seq or 0) > (kinfo.seq or 0))
       if better then
         kr.suppressed = inst
         kept[key] = inst
@@ -296,10 +298,10 @@ local function evaluate(ctx)
   for _, list in pairs(by_trig) do
     if #list > 1 then
       for _, L in ipairs(list) do
-        local li, lb = intake.info(L), intake.base_of(L)
+        local li, lb = intake.info(L) or {}, intake.base_of(L)
         for _, W in ipairs(list) do
-          local wi, wb = intake.info(W), intake.base_of(W)
-          if W ~= L and TIER_RANK[wi.tier] > TIER_RANK[li.tier]
+          local wi, wb = intake.info(W) or {}, intake.base_of(W)
+          if W ~= L and (TIER_RANK[wi.tier] or 0) > (TIER_RANK[li.tier] or 0)
             and not (rawget(wb, "wordTrig") and not rawget(lb, "wordTrig"))
             and (li.kind ~= "autosnippets" or wi.kind == "autosnippets")
             and rawget(W, "hidden") ~= true

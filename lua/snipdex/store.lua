@@ -76,9 +76,9 @@ function M.reread()
 end
 
 --- The current doc, reading it on first need.
+---@return table
 function M.doc()
-  if not S.doc then M.reread() end
-  return S.doc
+  return S.doc or M.reread()
 end
 
 -- Layer 3: the file's records, or the last good copy's.
