@@ -33,5 +33,21 @@ H.eq("golden: description and luasnip fields", X.json_text({ prefix = "p", body 
   '{"body":["b"],"description":"d","luasnip":{"autotrigger":true,"priority":5000},"prefix":["p"]}')
 H.eq("golden: a JSON entry's hash", X.json({ prefix = "fxh", body = "# ${0}" }),
   "snipdex1:sha256:9bb395d41ba6a786f8e02cbec93e98354af4d5b7f5817d21c6a30276a67cd3ca")
-H.eq("an unknown tag has no scheme", { X.scheme("snipdex2:sha256:ab"), X.scheme("snipdex1:sha256:ab") }, { nil, "snipdex1" })
+local hex = ("0123456789abcdef"):rep(4)
+H.eq("an unknown tag has no scheme; only 64 lowercase hex digits are snipdex1",
+  { X.scheme("snipdex2:sha256:" .. hex), X.scheme("snipdex1:sha256:" .. hex), X.scheme("snipdex1:sha256:ab"),
+    X.scheme("snipdex1:sha256:" .. hex:upper()) }, { nil, "snipdex1", nil, nil })
+
+-- Review fixes (2026-12-15).
+for _, src in ipairs({ "t([[a\r\n\rb]])", "t([[a\r\n\r\rb]])", "t([[a\n\rb]])", "t([[\r\nx\n\n\ry]])",
+  "t([==[\n\ra]==])" }) do
+  local lj = loadstring("local t = function(s) return s end; return " .. src)()
+  H.eq("F6: newlines decode as LuaJIT reads them: " .. vim.inspect(src), X.tokens(src)[3].text, lj)
+end
+H.eq("F7: an empty JSON object stays an object", X.json_text(vim.json.decode('{"prefix":"p","body":"b","luasnip":{}}')),
+  '{"body":["b"],"luasnip":{},"prefix":["p"]}')
+H.eq("F7: and an empty array a list", X.json_text(vim.json.decode('{"prefix":"p","body":"b","scope":[]}')),
+  '{"body":["b"],"prefix":["p"],"scope":[]}')
+local ok, big = pcall(X.json_text, { prefix = "p", body = "b", n = 2 ^ 60 })
+H.ok("a large integer does not raise; it is written in shortest exact form", ok and big:find('"n":1.152921504606847e%+18') ~= nil, big)
 H.done()

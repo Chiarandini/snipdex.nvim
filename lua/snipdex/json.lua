@@ -17,6 +17,9 @@ local M = {}
 --- The JSON `null`, as the parser returns it.
 M.NULL = setmetatable({}, { __tostring = function() return "null" end })
 
+--- An empty JSON object, written `{}` (an empty plain table is a list).
+M.EMPTY_OBJECT = setmetatable({}, { __newindex = function() error("EMPTY_OBJECT is read-only") end })
+
 --- A number that is not an integer, as the parser returns it.
 ---@class snipdex.JsonFloat
 ---@field raw string
@@ -71,6 +74,7 @@ function encode(v)
   if t == "number" then return M.integer(v) end
   if t == "boolean" then return v and "true" or "false" end
   if v == M.NULL then return "null" end
+  if v == M.EMPTY_OBJECT then return "{}" end
   assert(t == "table", "cannot encode " .. t)
   if M.is_float(v) then return v.raw end
   if vim.islist(v) then -- an empty table is a list
@@ -186,13 +190,14 @@ function parse_value(text, i)
       if text:sub(j, j) ~= '"' then return nil, perr(text, j, "expected a key") end
       local key, k = parse_string(text, j)
       if not key then return nil, k end
+      local key_raw = text:sub(j, k - 1)
       k = skip_ws(text, k)
       if text:sub(k, k) ~= ":" then return nil, perr(text, k, "expected ':'") end
       local child, after = parse_value(text, k + 1)
       if not child then return nil, after end
       if node.value[key] ~= nil then node.dup = true end
       node.value[key] = child.value
-      node.members[#node.members + 1] = { key = key, node = child }
+      node.members[#node.members + 1] = { key = key, key_raw = key_raw, node = child }
       after = skip_ws(text, after)
       local d = text:sub(after, after)
       if d == "," then

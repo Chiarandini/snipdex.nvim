@@ -549,7 +549,10 @@ function M.audit()
     checks = { store_source = intake().store_source(), hook = S.attached and not intake().stood_down(),
       guard = intake().guard(), stood_down = intake().stood_down(), wrapper_errors = state().errors() },
     held_back = vim.tbl_keys(S.held_back or {}),
-    copies = require("snipdex.copies").check(),
+    copies = (function()
+      local ok, r = pcall(require("snipdex.copies").check)
+      return ok and r or { error = tostring(r) }
+    end)(),
     invalid_links = require("snipdex.copies").invalid_links(),
     policy = { status = store().doc().status, err = store().doc().err,
       invalid = store().doc().invalid, host_invalid = store().host_invalid() },

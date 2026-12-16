@@ -55,10 +55,24 @@ local function long_body(src, i, level)
   local close = "]" .. ("="):rep(level) .. "]"
   local j = src:find(close, i, true)
   local raw = src:sub(i, (j or #src + 1) - 1)
-  -- The first newline is dropped; every newline sequence becomes \n.
-  if raw:sub(1, 1) == "\n" or raw:sub(1, 1) == "\r" then raw = raw:sub(skip_newline(raw, 1)) end
-  raw = raw:gsub("\r\n", "\n"):gsub("\n\r", "\n"):gsub("\r", "\n")
-  return raw, j and (j + #close) or (#src + 1)
+  -- The first newline is dropped; every newline sequence becomes \n, read
+  -- left to right as LuaJIT reads them (\r\n and \n\r are one, \r\n\r is
+  -- two).
+  local k = 1
+  if raw:sub(1, 1) == "\n" or raw:sub(1, 1) == "\r" then k = skip_newline(raw, 1) end
+  local out = {}
+  while k <= #raw do
+    local c = raw:sub(k, k)
+    if c == "\n" or c == "\r" then
+      out[#out + 1] = "\n"
+      k = skip_newline(raw, k)
+    else
+      local e = raw:find("[\n\r]", k) or (#raw + 1)
+      out[#out + 1] = raw:sub(k, e - 1)
+      k = e
+    end
+  end
+  return table.concat(out), j and (j + #close) or (#src + 1)
 end
 
 -- A short string from `i` (at its quote): the decoded value and the index after.
@@ -249,10 +263,13 @@ end
 -- non-integer numbers kept in their shortest exact form.
 local function plain(v)
   if v == vim.NIL then return J.NULL end
-  if type(v) == "number" and v ~= math.floor(v) then
-    local node = J.parse(("%.17g"):format(v)) -- a float, written as is
+  -- A non-integer, or an integer beyond 2^53, in its shortest exact form.
+  if type(v) == "number" and (v ~= math.floor(v) or math.abs(v) >= 2 ^ 53) then
+    local node = J.parse(("%.17g"):format(v))
     return node and node.value or v
   end
+  -- vim.json marks an empty JSON object; it stays an object, never a list.
+  if type(v) == "table" and next(v) == nil and getmetatable(v) == vim._empty_dict_mt then return J.EMPTY_OBJECT end
   if type(v) == "table" then
     local out = {}
     for k, x in pairs(v) do out[k] = plain(x) end
@@ -292,7 +309,8 @@ end
 ---@param h string?
 ---@return string?
 function M.scheme(h)
-  if type(h) == "string" and h:match("^snipdex1:sha256:%x+$") then return "snipdex1" end
+  local hex = type(h) == "string" and h:match("^snipdex1:sha256:([0-9a-f]+)$")
+  if hex and #hex == 64 then return "snipdex1" end
 end
 
 return M

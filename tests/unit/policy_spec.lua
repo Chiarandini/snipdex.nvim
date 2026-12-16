@@ -58,6 +58,15 @@ H.eq("levels", { P.validate({ tier = "user", state = "on" }).level, P.validate({
   P.validate({ collection = "c", file = "f", state = "on" }).level, P.validate({ collection = "c", name = "n", state = "on" }).level },
   { 1, 2, 3, 4 })
 
+-- Review fixes (2026-12-15).
+local dup = P.decode('{"version":1,"records":[{"collection":"a","file":"x.lua","name":"n","hint":{"trigger":"t","trigger":"u","nth":1},"state":"on"}]}')
+H.eq("F4: a field given twice inside hint makes the record invalid, kept as written", { #dup.records, #dup.invalid,
+  dup.invalid[1] and dup.invalid[1].raw }, { 0, 1, '{"collection":"a","file":"x.lua","name":"n","hint":{"trigger":"t","trigger":"u","nth":1},"state":"on"}' })
+local keys = P.decode([[{"version":1,"records":[],"zz\u00e9":{"a" : 1},"a\/b":2}]])
+local written = P.encode(keys)
+H.ok("F5: unknown top-level keys are kept as written", written:find([["zz\u00e9": {"a":1}]], 1, true) ~= nil
+  and written:find([["a\/b": 2]], 1, true) ~= nil, written)
+
 -- Files: write through a symlink, atomically; the last good copy.
 local real_dir = T.tmp .. "/dotfiles"
 vim.fn.mkdir(real_dir, "p")

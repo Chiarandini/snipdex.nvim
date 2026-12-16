@@ -42,6 +42,7 @@ function M.validate(obj, node, text)
   if node and text then
     for _, m in ipairs(node.members) do
       if m.key:sub(1, 1) == "_" then extra[m.key] = J.minify(text, m.node) end
+      if m.key == "hint" and m.node.dup then return nil, "a field given twice" end
     end
   else
     for k in pairs(extra) do extra[k] = J.encode(obj[k]) end
@@ -183,7 +184,8 @@ function M.encode(doc)
     out[#out + 1] = "  ]" .. tail
   end
   for i, u in ipairs(unknown) do
-    out[#out + 1] = "  " .. J.string(u.key) .. ": " .. u.raw .. (i < #unknown and "," or "")
+    -- Kept verbatim: the key as written, the value minified.
+    out[#out + 1] = "  " .. (u.key_raw or J.string(u.key)) .. ": " .. u.raw .. (i < #unknown and "," or "")
   end
   out[#out + 1] = "}"
   return table.concat(out, "\n") .. "\n"
@@ -272,7 +274,7 @@ function M.decode(text)
   end
   for _, m in ipairs(root.members) do
     if m.key ~= "version" and m.key ~= "migrated" and m.key ~= "records" then
-      doc.unknown[#doc.unknown + 1] = { key = m.key, raw = J.minify(text, m.node) }
+      doc.unknown[#doc.unknown + 1] = { key = m.key, key_raw = m.key_raw, raw = J.minify(text, m.node) }
     end
   end
   return doc

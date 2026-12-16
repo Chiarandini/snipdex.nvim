@@ -30,6 +30,15 @@ function M.parse_link(link)
     if type(link.owner) ~= "string" or type(link.file) ~= "string" then
       return nil, "an old-shape link needs owner and file"
     end
+    -- The old shape has exactly these fields; anything else (a format-1
+    -- field, or one added later) could only narrow it, so it is invalid,
+    -- never ignored (F-LINK).
+    local OLD = { owner = true, file = true, trigger = true, nth = true, line = true, ft = true }
+    for k in pairs(link) do
+      if type(k) ~= "string" or (not OLD[k] and k:sub(1, 1) ~= "_") then
+        return nil, "unknown field " .. tostring(k) .. " in an old-shape link"
+      end
+    end
     return { kind = "old", owner = link.owner, file = link.file, trigger = link.trigger,
       nth = tonumber(link.nth), line = tonumber(link.line), ft = link.ft }
   end
