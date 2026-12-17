@@ -66,14 +66,19 @@ function C.load_full()
   local friendly, tex = T.friendly, T.noethervim_tex
   if not vim.uv.fs_stat(friendly .. "/package.json") then return false, "friendly-snippets missing: tests/deps.sh" end
   if not vim.uv.fs_stat(tex .. "/LuaSnip") then return false, "NoetherVim-tex missing" end
-  local nvtex = T.tmp .. "/plugins/NoetherVim-tex"
-  vim.fn.mkdir(nvtex, "p")
-  for _, d in ipairs({ "LuaSnip", "snippets", "lua" }) do vim.uv.fs_symlink(tex .. "/" .. d, nvtex .. "/" .. d) end
-  vim.fn.writefile({ vim.json.encode({ version = 1, name = "NoetherVim-tex", collections = {
-    { label = "LaTeX snippets", format = "lua", path = "LuaSnip" },
-    { id = "conventions", format = "lua", path = "snippets/conventions", default = "off" },
-    { id = "acronyms", format = "lua", path = "snippets/acronyms", default = "off" },
-  } }) }, nvtex .. "/snippet-collections.json")
+  -- NoetherVim-tex's own manifest since Phase 6; before it, the one
+  -- Phase 6 gives it, beside links to its trees.
+  local nvtex = tex
+  if not vim.uv.fs_stat(tex .. "/snippet-collections.json") then
+    nvtex = T.tmp .. "/plugins/NoetherVim-tex"
+    vim.fn.mkdir(nvtex, "p")
+    for _, d in ipairs({ "LuaSnip", "snippets", "lua" }) do vim.uv.fs_symlink(tex .. "/" .. d, nvtex .. "/" .. d) end
+    vim.fn.writefile({ vim.json.encode({ version = 1, name = "NoetherVim-tex", collections = {
+      { label = "LaTeX snippets", format = "lua", path = "LuaSnip" },
+      { id = "conventions", format = "lua", path = "snippets/conventions", default = "off" },
+      { id = "acronyms", format = "lua", path = "snippets/acronyms", default = "off" },
+    } }) }, nvtex .. "/snippet-collections.json")
+  end
   package.path = tex .. "/lua/?.lua;" .. tex .. "/lua/?/init.lua;" .. package.path
 
   require("luasnip").setup({ loaders_store_source = true, enable_autosnippets = true })
