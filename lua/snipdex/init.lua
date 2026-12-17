@@ -401,7 +401,8 @@ function M.load(collection, ft)
 end
 
 --- Every collection, as plain data (§14, §15.4): id, tier, label, loaded,
---- has_auto, and in the context (a window by default) whether it applies,
+--- has_auto, only_auto (every loaded snippet of it an autosnippet), and in
+--- the context (a window by default) whether it applies,
 --- its state as actions judge it ("on", "off" or "mixed"), its reason, its
 --- three-state value ("off", "on", "on+auto") and each filetype's.
 ---@param ctx? table `{ win = w }`, `{ ft = x }` or `{ F, E }`

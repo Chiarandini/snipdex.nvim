@@ -54,11 +54,11 @@ end
 ---@return table[]
 function M.collections(ctx)
   catalog.discover_all()
-  local loaded, autos = {}, {}
+  local loaded, autos, manual = {}, {}, {}
   intake.each(function(_, info)
     if info then
       loaded[info.collection] = true
-      if info.kind == "autosnippets" then autos[info.collection] = true end
+      if info.kind == "autosnippets" then autos[info.collection] = true else manual[info.collection] = true end
     end
   end)
   local out = {}
@@ -70,6 +70,9 @@ function M.collections(ctx)
     local row = {
       id = c.id, tier = c.tier, label = c.label, plugin = c.plugin, default = c.default,
       provenance = c.provenance, loaded = loaded[c.id] or false, has_auto = autos[c.id] or false,
+      -- Every loaded snippet an autosnippet: `on` (autosnippets held
+      -- back) would switch on nothing, so a host offers off and on+auto.
+      only_auto = (autos[c.id] and not manual[c.id]) or false,
       runtime = c.runtime, unnamed = c.unnamed, applies = #here > 0,
       unknown_languages = catalog.unknown_languages(c.id),
     }
