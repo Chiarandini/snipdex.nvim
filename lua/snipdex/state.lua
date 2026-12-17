@@ -238,6 +238,8 @@ local function upvalue(fn, name)
   end
 end
 
+-- UPSTREAM: reading closure upvalues is removed when LuaSnip stores
+-- `condition` on the snippet (docs/upstream/03-store-condition.md).
 local function unconditional(base)
   local rep = rawget(base, "resolveExpandParams")
   if type(rep) ~= "function" then return false end

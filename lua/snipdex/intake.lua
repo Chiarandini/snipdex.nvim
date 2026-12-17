@@ -6,6 +6,10 @@
 --- synchronously, before LuaSnip files it: it records LuaSnip's own values
 --- in `originals`, attributes the instance to a collection, applies the tier
 --- offset, and afterwards keeps the bookkeeping identity and policy read.
+---
+--- UPSTREAM: the hook on an internal function, and the wrappers on
+--- `matches` and `show_condition` (state.lua), go when LuaSnip offers a
+--- non-destructive enable/disable (#458; docs/upstream/05-issue-458.md).
 local catalog = require("snipdex.catalog")
 local paths = require("snipdex.paths")
 local port = require("snipdex.port")
@@ -249,6 +253,8 @@ local function pass1(snippets, opts)
           S.originals[base] = o
         end
         -- A multisnippet's children get the container's source (G2).
+        -- UPSTREAM: removed when LuaSnip gives ms() children their source
+        -- (docs/upstream/01-multisnippet-source.md).
         if csrc and base == inst and rawget(inst, "_source") == nil then rawset(inst, "_source", csrc) end
         local src = rawget(inst, "_source") or rawget(base, "_source")
         local file = (type(src) == "table" and type(src.file) == "string" and src.file) or kpath
@@ -329,6 +335,8 @@ local function pass2(add, opts)
       if e.base ~= inst and rawget(inst, "invalidated") then
         -- A duplicate born invalidated from a cached original still expands
         -- on Tab: it is alive, so its flags are reset (§8.2, E54).
+        -- UPSTREAM: removed when duplicate_expandable stops copying
+        -- `invalidated` and `hidden` (docs/upstream/07-duplicate-invalidated.md).
         rawset(inst, "invalidated", false)
         rawset(inst, "hidden", e.o.hidden)
       end
@@ -402,6 +410,8 @@ local function install_guard()
   end
   local orig = Collection.load_file
   if rawget(Collection, "__snipdex_guard") then return "on" end
+  -- UPSTREAM: removed when from_lua stops raising for a registered file
+  -- deleted before it loaded (G14; docs/upstream/02-from-lua-deleted-file.md).
   Collection.load_file = function(self, path, ft)
     if not vim.uv.fs_stat(path) then
       -- As LuaSnip records it before a load, so a file that reappears reloads.

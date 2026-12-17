@@ -153,6 +153,8 @@ function M.setup(opts)
       if S.attached then require("snipdex.reload").schedule(false) end
     end,
   })
+  -- UPSTREAM: removed when LuaSnip's write watcher matches a saved file
+  -- by the path inside the root (docs/upstream/08-symlinked-file-write.md).
   -- A per-file symlink inside a root of yours (stow without folding,
   -- S65): LuaSnip's write watcher resolves the saved file to its target,
   -- outside the root, and never matches it; its libuv watcher catches the
@@ -452,6 +454,8 @@ function M.forget(rec)
 end
 
 -- JSON lines (§7.5): scanned on demand, cached by mtime and size.
+-- UPSTREAM: removed when the VS Code loader records each entry's line
+-- (docs/upstream/01-multisnippet-source.md).
 local line_cache = {}
 local function json_line(path, name)
   local st = vim.uv.fs_stat(path)
