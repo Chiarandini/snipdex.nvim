@@ -250,11 +250,23 @@ snipdex.add_user_root({spec})                        *snipdex.add_user_root()*
 snipdex.user_root()                                      *snipdex.user_root()*
     Your root's directory, or false.
 
-snipdex.collections({ctx})                             *snipdex.collections()*
+snipdex.collections({ctx}, {opts})                     *snipdex.collections()*
     Every collection: `id, tier, label, plugin, default, loaded, has_auto,
     only_auto, applies`, and in the context `state` (`on`, `off`,
     `mixed`), `reason`, `value` (`off`, `on`, `on+auto`), `gate`, and
-    `fts`, each filetype's own.
+    `fts`, each filetype's own. With `{ counts = true }`, `here`: how
+    many of its snippets apply in the context.
+
+snipdex.summary({id}, {ctx}, {opts})                       *snipdex.summary()*
+    One collection in detail, for a host's overview: `label, tier, plugin,
+    provenance, formats, roots, file_count, ft_count`, its `value` and
+    `reason` in the context with `fts`, `here` (count, autosnippets, not
+    on, shadowed, may lose, unnamed by cause, and `files`, each with a
+    count and up to `opts.examples` (8) example triggers in file order),
+    `loaded_fts` (what has loaded so far, by filetype), `records` (the
+    user's, with their line), `copies` (of its snippets), `holds` (the
+    copies a root of the user's holds), `unknown_languages` and
+    `load_errors`. Loads nothing but the context's filetypes.
 
 snipdex.snippets({ctx}, {filter})                         *snipdex.snippets()*
     One row per snippet in the context's filetypes (loading them first):

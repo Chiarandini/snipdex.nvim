@@ -409,9 +409,36 @@ end
 --- three-state value ("off", "on", "on+auto") and each filetype's.
 ---@param ctx? table `{ win = w }`, `{ ft = x }` or `{ F, E }`
 ---@return table[]
-function M.collections(ctx)
+---@param opts? { counts?: boolean } `counts`: each row's `here`, how many of
+--- its snippets apply in the context (loads the context's filetypes)
+function M.collections(ctx, opts)
   ensure()
-  return require("snipdex.views").collections(state().context(ctx))
+  local rows = require("snipdex.views").collections(state().context(ctx))
+  if opts and opts.counts then
+    local n = {}
+    for _, r in ipairs(M.snippets(ctx or { win = 0 })) do
+      if r.collection then n[r.collection] = (n[r.collection] or 0) + 1 end
+    end
+    for _, row in ipairs(rows) do row.here = n[row.id] or 0 end
+  end
+  return rows
+end
+
+--- One collection in detail, for a host's card (§15.4; :help
+--- snipdex.summary()). Loads the context's filetypes, nothing else.
+---@param id string
+---@param ctx? table `{ win = w }` (default the current window) or `{ ft = x }`
+---@param opts? { examples?: integer } examples per file (default 8)
+---@return table? nil when no such collection
+function M.summary(id, ctx, opts)
+  ensure()
+  ctx = ctx or { win = 0 }
+  local rows = M.snippets(ctx, { collection = id })
+  local row
+  for _, c in ipairs(require("snipdex.views").collections(state().context(ctx))) do
+    if c.id == id then row = c break end
+  end
+  return require("snipdex.views").summary(id, rows, row, opts)
 end
 
 --- Snippet files serving a filetype (§15.5): `{ path, file, collection,

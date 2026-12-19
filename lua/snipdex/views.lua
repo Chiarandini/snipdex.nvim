@@ -2,6 +2,7 @@
 --- snippet files per filetype, orphaned records, and the health audit.
 --- Plain data only; nothing returned is a LuaSnip object.
 local catalog = require("snipdex.catalog")
+local paths = require("snipdex.paths")
 local intake = require("snipdex.intake")
 local identity = require("snipdex.identity")
 local state = require("snipdex.state")
@@ -179,6 +180,139 @@ function M.records()
     end
     if out[st] then out[st][#out[st] + 1] = { record = plain(r), line = r.line, why = why } end
   end
+  return out
+end
+
+--- One collection in detail, for a host's card in its collections view
+--- (§15.4): what it is and where it comes from, what of it applies in a
+--- context, what has loaded so far, the user's records and copies touching
+--- it, and what health would say about it. Loads nothing: `rows` are the
+--- context's rows of this collection (snipdex.snippets), `row` its
+--- collections() row there.
+---@param id string
+---@param rows table[]
+---@param row table?
+---@param opts? { examples?: integer }
+---@return table?
+function M.summary(id, rows, row, opts)
+  local c = catalog.get(id)
+  if not c then return nil end
+  local examples = opts and opts.examples or 8
+  local out = { id = id, label = c.label, tier = c.tier, plugin = c.plugin, provenance = c.provenance,
+    default = c.default or "on", runtime = c.runtime or false, unnamed = c.unnamed, roots = {}, formats = {} }
+  for fmt, root in pairs(c.roots or {}) do
+    out.formats[#out.formats + 1] = fmt
+    out.roots[#out.roots + 1] = root
+  end
+  table.sort(out.formats)
+  table.sort(out.roots)
+  local fts, nfiles = {}, 0
+  for _, f in pairs(c.files or {}) do
+    nfiles = nfiles + 1
+    for _, ft in ipairs(f.fts or {}) do fts[ft] = true end
+  end
+  out.file_count, out.ft_count = nfiles, vim.tbl_count(fts)
+  if row then
+    for _, k in ipairs({ "applies", "state", "value", "reason", "gate", "gate_reason", "has_auto", "only_auto", "fts", "loaded" }) do
+      out[k] = row[k]
+    end
+  end
+
+  -- Here: the context's rows, by file, with examples in file order.
+  local here = { count = #rows, auto = 0, not_on = 0, shadowed = 0, may_lose = 0, unnamed = {}, files = {} }
+  local byfile = {}
+  for _, r in ipairs(rows) do
+    local auto = r.kind == "autosnippets"
+    if auto then here.auto = here.auto + 1 end
+    if r.state ~= "on" and r.state ~= "hidden" then here.not_on = here.not_on + 1 end
+    if r.state == "shadowed" then here.shadowed = here.shadowed + 1 end
+    if r.may_lose_to then here.may_lose = here.may_lose + 1 end
+    if r.unnamed then here.unnamed[r.unnamed] = (here.unnamed[r.unnamed] or 0) + 1 end
+    local file = r.id.file or ""
+    local f = byfile[file]
+    if not f then
+      f = { file = file, count = 0, auto = 0, labels = {} }
+      byfile[file] = f
+      here.files[#here.files + 1] = f
+    end
+    f.count = f.count + 1
+    if auto then f.auto = f.auto + 1 end
+    -- A pattern names nothing a reader recognises; its name does.
+    local label = r.pattern and (r.name ~= "" and r.name or r.desc) or table.concat(r.triggers, "/")
+    f.labels[#f.labels + 1] = { line = r.source and r.source.line or math.huge, label = label or r.triggers[1] }
+  end
+  table.sort(here.files, function(a, b)
+    if a.count ~= b.count then return a.count > b.count end
+    return a.file < b.file
+  end)
+  for _, f in ipairs(here.files) do
+    table.sort(f.labels, function(a, b) return a.line < b.line end)
+    local seen, ex = {}, {}
+    for _, l in ipairs(f.labels) do
+      if #ex >= examples then break end
+      if not seen[l.label] then
+        seen[l.label] = true
+        ex[#ex + 1] = l.label
+      end
+    end
+    f.examples, f.labels = ex, nil
+  end
+  out.here = here
+
+  -- Loaded so far, by the filetype each load was for: one per snippet.
+  local loaded, seen = {}, {}
+  for _, set in pairs(intake.sets()) do
+    if set.collection == id and set.ft then
+      for _, inst in ipairs(set.insts) do
+        if intake.alive(inst) and not intake.is_superseded(inst) then
+          local k = set.ft .. "\0" .. tostring(identity.key(inst, set.ft) or inst)
+          if not seen[k] then
+            seen[k] = true
+            loaded[set.ft] = (loaded[set.ft] or 0) + 1
+          end
+        end
+      end
+    end
+  end
+  out.loaded_fts = {}
+  for ft, n in pairs(loaded) do out.loaded_fts[#out.loaded_fts + 1] = { ft = ft, count = n } end
+  table.sort(out.loaded_fts, function(a, b) return a.ft < b.ft end)
+
+  -- The user's records naming it, at any level.
+  out.records = {}
+  for _, r in ipairs(store.doc().records or {}) do
+    if r.collection == id then out.records[#out.records + 1] = plain(r) end
+  end
+
+  -- Copies: of its snippets, and, in a root of the user's, the copies it
+  -- holds of others'.
+  out.copies, out.holds = {}, {}
+  local copies = require("snipdex.copies")
+  local done = {}
+  intake.each(function(inst, info)
+    local link = info and info.link
+    if not link or not link.rec then return end
+    local key = identity.key(inst) or tostring(inst)
+    if done[key] then return end
+    done[key] = true
+    local entry = { name = link.rec.name or link.rec.trigger, file = link.rec.file, collection = link.rec.collection,
+      status = copies.status(inst).status, path = info.cpath }
+    if link.rec.collection == id then out.copies[#out.copies + 1] = entry end
+    if info.collection == id then out.holds[#out.holds + 1] = entry end
+  end)
+
+  -- What health would say.
+  out.unknown_languages = catalog.unknown_languages(id)
+  out.load_errors = {}
+  for path, msg in pairs(intake.load_errors()) do
+    for _, root in ipairs(out.roots) do
+      if vim.startswith(path, root .. "/") or vim.startswith(paths.comparable(path), root .. "/") then
+        out.load_errors[#out.load_errors + 1] = { path = path, msg = msg }
+        break
+      end
+    end
+  end
+  table.sort(out.load_errors, function(a, b) return a.path < b.path end)
   return out
 end
 
