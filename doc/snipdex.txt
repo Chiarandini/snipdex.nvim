@@ -1,0 +1,377 @@
+*snipdex.txt*  Every LuaSnip snippet, from every source, switched by one file
+
+==============================================================================
+CONTENTS                                                     *snipdex-contents*
+
+  1. Introduction ............................................ |snipdex-intro|
+  2. Collections ........................................ |snipdex-collections|
+  3. Which snippets are on ..................................... |snipdex-state|
+  4. The policy file ......................................... |snipdex-policy|
+  5. Copies ................................................... |snipdex-copies|
+  6. For plugin authors: the manifest ...................... |snipdex-manifest|
+  7. For hosts: the API ........................................ |snipdex-api|
+  8. Events ................................................... |snipdex-events|
+  9. Limits ................................................... |snipdex-limits|
+
+==============================================================================
+1. INTRODUCTION                                                 *snipdex-intro*
+
+snipdex manages LuaSnip snippets from every source: your own files, a
+distribution's curated sets, and plugins such as friendly-snippets. It
+gives each snippet a durable name, keeps every on/off choice in one file
+that travels with your config, lets a copy of a plugin's snippet stand in
+for the original and say when the original changes, and keeps snippets that
+can never win on Tab out of the completion menu.
+
+It does not change how snippets are written or loaded: LuaSnip loads them
+as it always has, and snipdex watches what it loads.
+
+snipdex is used through a host: a distribution or a config that calls
+|snipdex.setup()| and |snipdex.attach()| and gives the user a picker on top
+of the API (NoetherVim is one, |noethervim-snippets|). Status: pre-release.
+The stored formats (the policy file, a copy's link, the manifest) are
+version 1 and frozen at the first release.
+
+Requires Neovim 0.12 or later and LuaSnip 2.x, with
+`loaders_store_source = true` (without it, Lua snippets have no stable
+names and snipdex names fewer of them).
+
+==============================================================================
+2. COLLECTIONS                                            *snipdex-collections*
+
+A collection is a set of snippet files with one owner. Its id:
+
+    `@user`                your snippet root (`stdpath("config")/LuaSnip`)
+    `@user/<label>`        another root of yours (|snipdex.add_user_root()|)
+    `<plugin>`             a plugin's snippets, found by convention
+    `<plugin>/<id>`        an entry of a plugin's manifest (|snipdex-manifest|)
+
+A plugin is found by its plugin manager's list (lazy.nvim), whether loaded
+or not. In each plugin directory snipdex looks for, in order:
+
+    `snippet-collections.json`   the manifest: its entries, and nothing else
+    `package.json`/`.jsonc` with `contributes.snippets`   VS Code snippets
+    `luasnippets/<ft>.lua`, `luasnippets/<ft>/*.lua`     LuaSnip's own layout
+
+A plugin that adds snippets from code (`ls.add_snippets` in its `setup()`)
+becomes the collection `<plugin>` the first time it does.
+
+Every collection has a tier, which decides precedence on Tab:
+
+    `user`      yours
+    `curated`   the ones the host names as its own (`curated` in
+              |snipdex.setup()|), and any the user promotes
+    `plugin`    everything else
+
+==============================================================================
+3. WHICH SNIPPETS ARE ON                                        *snipdex-state*
+
+Names: ~
+A snippet is named by its collection, its file, and its `name` when that
+name is unique in the file (LuaSnip's `name`, or a VS Code entry's key);
+otherwise by its trigger and its place among the snippets with that
+trigger in the file (`nth`). A snippet built in a loop or a helper, with
+no name or line to tell it apart, is unnamed: it can be switched only with
+its file or collection, and health says why.
+
+Choices: ~
+A choice selects a tier, a collection, a file, or one snippet, optionally
+for one filetype, and says `on` or `off`. Three layers of choices apply,
+later beating earlier:
+
+    1. a manifest's defaults (an entry with `"default": "off"`)
+    2. the host's defaults (|snipdex.setup()| `host_defaults`)
+    3. yours, in the policy file (|snipdex-policy|)
+
+Within a layer, the most specific choice wins: snippet over file over
+collection over tier, and at the same level a choice for one filetype over
+one for every filetype. A choice for a filetype applies where that filetype
+is the one the snippet is filed under.
+
+Autosnippets: ~
+A choice with `kind = "auto"` on a tier or a collection is the autosnippet
+gate: with it off, the collection's autosnippets are held back while its
+Tab snippets are on. A collection with autosnippets thus has three values,
+`off`, `on` and `on+auto`. A choice on one autosnippet decides for it
+alone.
+
+Precedence and the menu: ~
+Each snippet's priority is offset by its tier (user 20000, curated 10000,
+plugin 0), so on Tab yours win over curated ones, which win over plugins',
+whatever priority a plugin sets; within a tier the snippets' own
+priorities decide. A snippet that is on, but always loses to an
+unconditional one of a higher tier with the same trigger, is shadowed and
+leaves the menu. One that loses only where the winner's condition holds
+stays, and is reported as one that may lose.
+
+Off means: not offered (snipdex wraps each snippet's `show_condition`)
+and no match on Tab (it wraps `matches`). Nothing is removed from LuaSnip,
+so a choice can change at any time and applies at once.
+
+==============================================================================
+4. THE POLICY FILE                                             *snipdex-policy*
+
+The user's choices live in one file, by default
+`stdpath("config")/snippet-policy.json`: >json
+    {
+      "version": 1,
+      "migrated": [],
+      "records": [
+    {"collection":"NoetherVim-tex/acronyms","state":"on"},
+    {"collection":"friendly-snippets","file":"snippets/markdown.json","name":"header 1","state":"off"}
+      ]
+    }
+<
+One record per line, fields in the order `tier, collection, file, name,
+trigger, nth, hint, ft, kind, state`, records sorted, so a diff reads as a
+list of choices. Written only through |snipdex.set()| (and the converter):
+each write reads the file first and merges, so another Neovim's or another
+machine's choices are kept. It is read again on FocusGained.
+
+A record naming a plugin that is not installed waits for it (pending). One
+whose collection, file or snippet is gone is kept (orphaned), announced
+once a session, and can be deleted with |snipdex.forget()|.
+
+A file that cannot be read (malformed JSON, merge-conflict markers, a
+`version` this snipdex does not know) is left untouched: the last good copy
+applies, kept in `stdpath("state")`, and every write is refused until it is
+fixed. An unknown field in a record makes that record invalid, not
+widened; fields starting with `_` and unknown top-level keys are kept.
+
+==============================================================================
+5. COPIES                                                      *snipdex-copies*
+
+A copy is the user's own version of a snippet from another collection, in
+their root, wrapped in |snipdex.replaces()|: >lua
+    replaces(
+      { collection = "friendly-snippets", file = "snippets/markdown.json",
+        name = "Insert bold text", hash = "snipdex1:sha256:…" },
+      ms({ { trig = "bold" }, { trig = "b" } }, parse(nil, [[**${1}** $0]]))
+    ),
+<
+While the copy loads, the original is replaced in the filetypes the copy is
+filed under. The `hash` is the original's at the time of copying, over its
+tokens (reformatting does not change it), so a change is noticed:
+
+    `expired`     the original changed since; |snipdex.diff()| shows both
+    `orphaned`    the original is gone; the copy still works
+    `identical`   the copy still equals the original
+    `untracked`   no hash (a copy from before), or one of a later scheme
+
+|snipdex.acknowledge()| records the original's current hash, or, on an
+orphaned copy, removes the link. |snipdex.restore()| removes the copy. Both
+edit the buffer and leave the save to the user. A copy file needs nothing
+of snipdex to load: without it, `replaces` returns the snippet unchanged.
+
+==============================================================================
+6. FOR PLUGIN AUTHORS: THE MANIFEST                          *snipdex-manifest*
+
+A plugin with no manifest is found by convention (|snipdex-collections|).
+A manifest, `snippet-collections.json` at the plugin root, names its
+collections, gives them labels, and can ship one off: >json
+    {
+      "version": 1,
+      "name": "NoetherVim-tex",
+      "collections": [
+        { "label": "LaTeX snippets", "format": "lua", "path": "LuaSnip" },
+        { "id": "acronyms", "label": "Prose shorthand", "format": "lua",
+          "path": "snippets/acronyms", "default": "off" }
+      ]
+    }
+<
+    `version`       1. Required.
+    `name`          the plugin's name in ids, so they survive a fork or a
+                  differently named checkout. Set it to your install name.
+    `format`        `lua` (a directory of `<ft>.lua` and `<ft>/*.lua`) or
+                  `vscode` (a directory holding a `package.json`)
+    `path`          relative to the plugin root; no `..`, not absolute
+    `id`            `[A-Za-z0-9._-]+`; the entry is `<name>/<id>`. An entry
+                  without `id` is the main collection, `<name>`; one per
+                  format.
+    `default`       `"on"` (when absent) or `"off"`
+    `label`         shown to the user
+
+A bad entry is skipped alone, with a note in health; a malformed file
+skips the plugin, whose users' choices then wait rather than vanish.
+Unknown fields are ignored. With a manifest, snipdex loads the plugin's
+snippets itself: a plugin that also calls LuaSnip's loaders should skip
+that when |snipdex.claims()| says snipdex will: >lua
+    local ok, sd = pcall(require, "snipdex")
+    if not (ok and sd.claims and sd.claims(my_plugin_dir)) then
+      require("luasnip.loaders.from_lua").lazy_load({ paths = { ... } })
+    end
+<
+Give every snippet a name unique in its file, so each can be switched
+alone.
+
+==============================================================================
+7. FOR HOSTS: THE API                                             *snipdex-api*
+
+A host calls |snipdex.setup()| at startup and |snipdex.attach()| in
+LuaSnip's config, after `ls.setup()` and before anything loads. Everything
+returned is plain data; nothing is a LuaSnip object. A context is
+`{ win = w }` (the window's filetypes and cursor), `{ ft = x }` (that
+filetype alone), or `{ F, E }`.
+
+snipdex.setup({opts})                                        *snipdex.setup()*
+    At startup; cheap: it records options and registers autocommands.
+        `user_root`      path, or false for none. Default
+                       `stdpath("config").."/LuaSnip"`.
+        `policy_file`    path, or false (nothing read or written, every
+                       write refused). Default
+                       `stdpath("config").."/snippet-policy.json"`.
+        `host_config`    function returning `{ tiers, third_party }`:
+                       `tiers = { [collection] = "curated" }` promotes.
+        `host_defaults`  function(catalog, host_config) returning layer-2
+                       records (|snipdex-state|).
+        `curated`        collection ids that are the host's own; an entry
+                       `<plugin>/*` covers a manifest's entries.
+        `protect_files`  default true: a plugin's installed snippet file
+                       opens read-only and not modifiable, a checkout's
+                       read-only, and |SnipdexFile| is fired.
+
+snipdex.attach()                                            *snipdex.attach()*
+    Wraps LuaSnip's internal `snippet_collection.add_snippets` and
+    registers every collection. Checks LuaSnip's internals first; when one
+    is missing it stands down: snippets load as without it, no choice
+    applies, and a `stood_down` notice says why. Returns `ok, reason`.
+
+snipdex.active()                                            *snipdex.active()*
+    Whether |snipdex.setup()| ran.
+
+snipdex.claims({dir})                                       *snipdex.claims()*
+    True when snipdex will load at least one collection from the plugin in
+    {dir} (a readable manifest, or a convention).
+
+snipdex.add_user_root({spec})                        *snipdex.add_user_root()*
+    `{ path, label? }`: another root of yours, `@user/<label>`, the label
+    the folder's name by default. Returns the id, or nil and a reason.
+
+snipdex.user_root()                                      *snipdex.user_root()*
+    Your root's directory, or false.
+
+snipdex.collections({ctx})                             *snipdex.collections()*
+    Every collection: `id, tier, label, plugin, default, loaded, has_auto,
+    only_auto, applies`, and in the context `state` (`on`, `off`,
+    `mixed`), `reason`, `value` (`off`, `on`, `on+auto`), `gate`, and
+    `fts`, each filetype's own.
+
+snipdex.snippets({ctx}, {filter})                         *snipdex.snippets()*
+    One row per snippet in the context's filetypes (loading them first):
+    `id` (its name), `collection, tier, fts, ft, triggers, kind, name,
+    desc, source { file, line }, snip_id`, `state` (`on`, `off`,
+    `hidden`, `shadowed`, `replaced`), `reason`, `shadowed_by`,
+    `shadowed_aliases`, `replaced_by`, `may_lose_to`, `unnamed` (the
+    cause), `pattern`, `copy { status, why, original }`.
+    {filter}: `{ collection?, file?, ft? }`.
+
+snipdex.filetypes({ctx})                                 *snipdex.filetypes()*
+    The context's filetypes F and its extended set E.
+
+snipdex.files({ft})                                          *snipdex.files()*
+    Snippet files serving {ft}, yours first: `path, file, collection,
+    tier, format, access, loaded, broken?`.
+
+snipdex.load({collection}, {ft})                              *snipdex.load()*
+    Load {ft} as LuaSnip does on entering a buffer of it; a collection off
+    as a whole is registered first, so it can be previewed.
+
+snipdex.set({items}, {want})                                   *snipdex.set()*
+    {items}: `{ { selector, ctx }, ... }`, {want}: `"on"` or `"off"`. Each
+    item is judged in its own context and reaches as far as the reason it
+    overrides; the file is written once. Returns `{ saved, refused?,
+    results }`, each result saying what changed, how far it reached
+    (`reach.text`), what still differs, or why it was refused.
+
+snipdex.records()                                          *snipdex.records()*
+    The policy file's records by status: `pending, orphaned, ambiguous`,
+    each `{ record, line, why }`.
+
+snipdex.forget({record})                                    *snipdex.forget()*
+    Delete one record of the user's (an orphaned one).
+
+snipdex.reread()                                            *snipdex.reread()*
+    Read the policy file again.
+
+snipdex.visible_ids({ids}, {win})                      *snipdex.visible_ids()*
+snipdex.visible_id({id}, {win})                         *snipdex.visible_id()*
+    Whether LuaSnip snippet ids are offered in a window: a completion
+    source's filter should drop the others, so an off snippet cannot be
+    accepted from the menu whatever the source's `show_condition` setting.
+
+snipdex.is_pattern({id})                                *snipdex.is_pattern()*
+    Whether a snippet's trigger is a pattern rather than literal text.
+
+snipdex.copy({id}, {ctx})                                     *snipdex.copy()*
+    Copy an original into the user's root, for the context's filetype, in
+    the buffer of `<root>/<ft>/<plugin>.lua`, unsaved. Returns `{ path,
+    line, existing?, pending? }` or `{ refused }`.
+
+snipdex.restore({copy_id})                                 *snipdex.restore()*
+snipdex.acknowledge({copy_id})                         *snipdex.acknowledge()*
+snipdex.diff({copy_id})                                       *snipdex.diff()*
+snipdex.original({id})                                    *snipdex.original()*
+    |snipdex-copies|. `diff` returns `{ mine, theirs, file, line }`.
+
+snipdex.replaces({link}, {snippet})                       *snipdex.replaces()*
+    The wrapper copy files use. Returns {snippet}.
+
+snipdex.access({path})                                      *snipdex.access()*
+    Who owns a file: `"yours"`, `"installed"`, `"checkout"` or nil; then
+    its collection and its file in the collection.
+
+snipdex.audit()                                              *snipdex.audit()*
+    What a health check reports: collections with counts, records by
+    status, copies by status, collisions within a tier, snippets that may
+    lose, unnamed snippets by cause, the user's low priorities, files of
+    the user's that cannot load, and the attach checks.
+
+snipdex.migrate({inputs})                                  *snipdex.migrate()*
+    NoetherVim's one-time converter of its old choices. Hosts other than
+    NoetherVim do not need it.
+
+==============================================================================
+8. EVENTS                                                      *snipdex-events*
+
+                                                                  *SnipdexFile*
+User SnipdexFile ~
+    A snippet file was read: `data = { buf, access, collection, file }`.
+    For a host's keys in snippet files.
+
+                                                                *SnipdexNotice*
+User SnipdexNotice ~
+    Something the user did not ask for and should hear, once per session
+    (`new_collection_off` once per machine). `data.kind`:
+
+    `new_collection_off`  a new collection starts off somewhere or with its
+                        autosnippets held back (`items`: `{ id, off_in,
+                        autosnippets_held }`)
+    `expired`             copies whose original changed (`items`, `count`)
+    `orphaned`            a copy whose original is gone (`copy`), or
+                        policy records that no longer find their target
+                        (`records = true`, `items`: `{ record, line, why }`)
+    `refused`             a snippet file that cannot load
+                        (`reason = "load_error"`, `path`, `msg`)
+    `damaged`             the policy file cannot be used (`path`, `line`,
+                        `col`, `conflict`, `newer`, `msg`)
+    `not_writable`        the policy file cannot be written (`msg`)
+    `converted`           the converter's report (`report`)
+    `stood_down`          snipdex is off (`reason`)
+
+    snipdex says nothing itself: the host renders these in its own words.
+
+==============================================================================
+9. LIMITS                                                      *snipdex-limits*
+
+- snipdex wraps an internal LuaSnip function and two methods of every
+  snippet. It checks them at attach and stands down rather than break
+  LuaSnip when they change. A supported hook in LuaSnip would remove the
+  wrapping (LuaSnip#458).
+- Whether a snippet is conditional is read from a closure's upvalues,
+  since LuaSnip keeps no `condition` on the snippet.
+- The menu order is not a guarantee: the completion source sorts. Tab is;
+  shadowing keeps losers out of the menu.
+- A plugin manager other than lazy.nvim is not supported yet (vim.pack
+  is planned): plugins are not found, and only your roots are managed.
+
+ vim:tw=78:ts=8:noet:ft=help:norl:

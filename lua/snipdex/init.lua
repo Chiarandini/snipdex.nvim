@@ -483,8 +483,10 @@ end
 
 --- Snippets in a context, as plain data (§14): `{ win = w }`, or
 --- `{ ft = x }` for F = {x}, E = redirect({x, "all"}). Loads E's filetypes
---- first. One row per identity; Phase 1 fields: id (identity or unnamed
---- cause), collection, tier, fts, the applying ft, triggers, kind, source.
+--- first. One row per identity: id (identity or unnamed cause),
+--- collection, tier, fts, the applying ft, triggers, kind, name, desc,
+--- source, snip_id, and its state, reason, shadowed_by, shadowed_aliases,
+--- replaced_by, may_lose_to, pattern and copy (:help snipdex.snippets()).
 ---@param ctx { win?: integer, ft?: string }
 ---@param filter? { collection?: string, file?: string, ft?: string } `ft`: rows of that filetype only
 ---@return table[]
@@ -744,7 +746,7 @@ function M.is_pattern(id)
   return not state().literal(intake().base_of(inst))
 end
 
---- What health reports (§14). Phase 1 fields.
+--- What health reports (§14, :help snipdex.audit()).
 function M.audit()
   local unnamed = {}
   for _, e in ipairs(identity().entries()) do
